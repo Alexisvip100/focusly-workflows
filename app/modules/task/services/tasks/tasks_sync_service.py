@@ -59,6 +59,7 @@ class TasksSyncService:
                 user_id,
                 exc_info=True,
             )
+            await self.emit_google_sync_failed(user_id)
 
     async def sync_update_to_google(self, task: Task) -> None:
         """Pushes task updates back to Google Calendar."""
@@ -92,20 +93,37 @@ class TasksSyncService:
                 task.google_event_id,
                 exc_info=True,
             )
+            await self.emit_google_sync_failed(task.userId)
 
     async def sync_delete_to_google(self, task: Task) -> None:
         """Removes the mirrored event in Google Calendar upon task deletion."""
-        if (
-            task.google_event_id
-            and task.userId
-            and self.google_calendar_service
-        ):
+        if task.google_event_id and task.userId and self.google_calendar_service:
             try:
                 await self.google_calendar_service.delete_event(
                     task.userId, task.google_event_id
                 )
             except Exception:
-                pass
+                logger.warning(
+                    "Failed to delete Google Calendar event %s",
+                    task.google_event_id,
+                    exc_info=True,
+                )
+                await self.emit_google_sync_failed(task.userId)
+
+    async def emit_google_sync_failed(self, user_id: str | None) -> None:
+        """Tells the user's open tabs that Google Calendar didn't get a change:
+        the task is saved in Focusly, so the front only warns."""
+        if not user_id or not self.socket_server:
+            return
+        try:
+            await self.socket_server.emit(
+                "google_sync_failed",
+                {"timestamp": datetime.now(timezone.utc).isoformat()},
+                room=f"user_{user_id}",
+                namespace="/realtime",
+            )
+        except Exception:
+            logger.warning("Could not send google_sync_failed", exc_info=True)
 
     async def trigger_scheduler_pipeline(
         self, user_id: str | None, emit_socket: bool = True
@@ -120,7 +138,6 @@ class TasksSyncService:
         """Emits schedule_updated event after transaction commit."""
         if user_id and self.socket_server:
             try:
-
                 await self.socket_server.emit(
                     "schedule_updated",
                     {

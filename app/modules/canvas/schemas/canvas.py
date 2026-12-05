@@ -4,6 +4,7 @@ from typing import Any
 from pydantic import BaseModel, Field, field_validator
 
 from app.modules.billing.plans import PRO_CANVAS_LIMITS
+from app.errors import UserError, InvalidInputError
 
 # A scene is saved whole on every autosave; this caps one at a size no hand-drawn
 # canvas reaches, so an embedded image or a runaway client can't bloat the table.
@@ -19,9 +20,9 @@ def _empty_scene() -> dict[str, Any]:
 
 def _check_scene(data: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(data.get("elements", []), list):
-        raise ValueError("data.elements must be a list")
+        raise InvalidInputError("data.elements must be a list")
     if len(json.dumps(data)) > MAX_CANVAS_DATA_BYTES:
-        raise ValueError("Canvas data is too large")
+        raise UserError("Canvas data is too large", code="canvas_too_large")
     return data
 
 

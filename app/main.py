@@ -9,6 +9,7 @@ import socketio
 
 from app.modules.auth.tokens import ACCESS, session_user_id
 from app.config import settings
+from app.errors import INTERNAL_ERROR, UserError
 from app.database import async_session_local
 from app.sockets.realtime import sio
 from app.modules.auth.presentation.rest import router as auth_router
@@ -147,22 +148,24 @@ def start_notifier_loops() -> list[asyncio.Task]:
 
 from fastapi.responses import JSONResponse
 
+logger = logging.getLogger("app.errors")
+
 # 1. Initialize FastAPI
 # The interactive API docs are for development: in production they'd hand
 # anyone a map of every endpoint.
-_docs = {} if not settings.IS_PRODUCTION else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+_docs = (
+    {}
+    if not settings.IS_PRODUCTION
+    else {"docs_url": None, "redoc_url": None, "openapi_url": None}
+)
 fastapi_app = FastAPI(
     title="Focusly Backend", version="1.0.0", lifespan=lifespan, **_docs
 )
 
 
-@fastapi_app.exception_handler(Exception)
-async def global_exception_handler(request: Request, exc: Exception):
-    response = JSONResponse(
-        status_code=500,
-        content={"detail": "Internal Server Error", "error": str(exc)},
-    )
-
+def _with_cors(request: Request, response: JSONResponse) -> JSONResponse:
+    # A handled exception skips the CORS middleware: without these headers
+    # the browser hides the answer and the front only sees a network error
     origin = request.headers.get("origin")
     if origin in [
         "https://focusly-front-psi.vercel.app",
@@ -171,8 +174,21 @@ async def global_exception_handler(request: Request, exc: Exception):
     ]:
         response.headers["Access-Control-Allow-Origin"] = origin
         response.headers["Access-Control-Allow-Credentials"] = "true"
-
     return response
+
+
+@fastapi_app.exception_handler(UserError)
+async def user_error_handler(request: Request, exc: UserError):
+    return _with_cors(
+        request, JSONResponse(status_code=exc.status, content=exc.payload())
+    )
+
+
+@fastapi_app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    # The details stay in the logs: the client only learns that it failed
+    logger.exception("Unhandled error on %s %s", request.method, request.url.path)
+    return _with_cors(request, JSONResponse(status_code=500, content=INTERNAL_ERROR))
 
 
 # 2. CORS Middleware

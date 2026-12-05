@@ -7,6 +7,7 @@ from app.graphql.common import get_user_id
 from app.modules.task.services.tasks.tasks_service import TasksService
 from app.modules.task.services.tasks.tasks_mapper import parse_naive_dt
 from app.modules.auth.services.auth_service import AuthService
+from app.errors import NotFoundError, InvalidInputError
 
 
 async def ensure_owned_task_links(
@@ -45,7 +46,7 @@ def _deadline_or_none(value: str | None):
         return None
     parsed = parse_naive_dt(value)
     if parsed is None:
-        raise ValueError(f"Invalid deadline: {value!r}")
+        raise InvalidInputError(f"Invalid deadline: {value!r}")
     return parsed
 
 
@@ -165,7 +166,7 @@ class TaskMutation:
         # response doesn't reveal whether the ID exists.
         existing = await tasks_serv.find_one(str(update_task_input.id))
         if existing.get("userId") != user_id:
-            raise ValueError(f"Task with ID {update_task_input.id} not found")
+            raise NotFoundError(f"Task with ID {update_task_input.id} not found")
 
         # userId is never client-settable — ownership doesn't change via update.
         update_data: dict[str, Any] = {}
@@ -249,7 +250,9 @@ class TaskMutation:
         await ensure_owned_task_links(
             db,
             user_id,
-            new_workspace_id if new_workspace_id != existing.get("workspaceId") else None,
+            new_workspace_id
+            if new_workspace_id != existing.get("workspaceId")
+            else None,
             new_project_id if new_project_id != existing.get("projectId") else None,
         )
 
@@ -275,7 +278,7 @@ class TaskMutation:
 
         existing = await tasks_serv.find_one(id)
         if existing.get("userId") != user_id:
-            raise ValueError(f"Task with ID {id} not found")
+            raise NotFoundError(f"Task with ID {id} not found")
 
         await tasks_serv.delete(id)
         return True
@@ -300,7 +303,7 @@ class TaskMutation:
         for task_id in ids:
             existing = await tasks_serv.find_one(task_id)
             if existing.get("userId") != user_id:
-                raise ValueError(f"Task with ID {task_id} not found")
+                raise NotFoundError(f"Task with ID {task_id} not found")
 
         await tasks_serv.delete_many(ids)
         return True

@@ -7,6 +7,7 @@ from botocore.client import Config
 from botocore.exceptions import ClientError, EndpointConnectionError
 
 from app.config import settings
+from app.errors import UserError
 
 ALLOWED_AVATAR_CONTENT_TYPES = {"image/jpeg", "image/png", "image/webp"}
 PRESIGNED_URL_EXPIRY_SECONDS = 300
@@ -147,9 +148,10 @@ def get_avatar_object(object_key: str) -> tuple[bytes, str] | None:
 
 def generate_avatar_upload_url(user_id: str, content_type: str) -> dict[str, str]:
     if content_type not in ALLOWED_AVATAR_CONTENT_TYPES:
-        raise ValueError(
-            f"Content type '{content_type}' not allowed for avatars "
-            f"(allowed: {', '.join(sorted(ALLOWED_AVATAR_CONTENT_TYPES))})"
+        raise UserError(
+            code="file_type_not_allowed",
+            message=f"Content type '{content_type}' not allowed for avatars "
+            f"(allowed: {', '.join(sorted(ALLOWED_AVATAR_CONTENT_TYPES))})",
         )
 
     extension = content_type.split("/")[-1]
@@ -184,7 +186,7 @@ def is_avatar_key_owned_by(object_key: str, user_id: str) -> bool:
     prefix = f"{user_id}/"
     if not user_id or not object_key.startswith(prefix):
         return False
-    filename = object_key[len(prefix):]
+    filename = object_key[len(prefix) :]
     return bool(filename) and "/" not in filename and ".." not in filename
 
 
@@ -193,9 +195,7 @@ def delete_avatar_object(object_key: str) -> None:
     URL (e.g. a Google photo) — only with a bare object key we own.
     """
     try:
-        s3_client.delete_object(
-            Bucket=settings.MINIO_BUCKET_AVATARS, Key=object_key
-        )
+        s3_client.delete_object(Bucket=settings.MINIO_BUCKET_AVATARS, Key=object_key)
     except ClientError:
         pass
 

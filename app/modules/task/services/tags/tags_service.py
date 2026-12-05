@@ -8,6 +8,7 @@ from app.database import transaction_scope
 from app.models import Tag
 from app.modules.task.schemas.tags import TagCreateSchema
 from app.modules.task.repository import TagsRepository
+from app.errors import NotFoundError
 
 
 class TagsService:
@@ -30,7 +31,7 @@ class TagsService:
     async def find_one(self, name: str) -> Tag:
         tag = await self.repository.get_by_id_or_name(name)
         if not tag:
-            raise ValueError(f"Tag {name} not found")
+            raise NotFoundError(f"Tag {name} not found")
         return tag
 
     async def find_all_by_user(self, user_id: str) -> list[Tag]:

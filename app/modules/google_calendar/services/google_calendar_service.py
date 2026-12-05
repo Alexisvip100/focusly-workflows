@@ -11,6 +11,7 @@ from app.config import settings
 
 from app.modules.user.repository import UsersRepository
 from app.modules.task.repository import TasksRepository
+from app.errors import NotFoundError
 
 
 async def _forget_cached_events(user_id: str) -> None:
@@ -163,7 +164,7 @@ class GoogleCalendarService:
         tasks_repo = TasksRepository(self.db)
         user = await user_repo.get_by_id(user_id)
         if not user:
-            raise ValueError(f"User {user_id} not found")
+            raise NotFoundError(f"User {user_id} not found")
 
         has_changes = False
 

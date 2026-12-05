@@ -19,10 +19,8 @@ async def presign_avatar_upload(
     body: PresignAvatarUploadSchema,
     current_user_id: str = Depends(get_current_user_id),
 ):
-    try:
-        return generate_avatar_upload_url(current_user_id, body.content_type)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    # A type that isn't allowed is a UserError: main.py answers it with its code
+    return generate_avatar_upload_url(current_user_id, body.content_type)
 
 
 @router.get("/avatar/{user_id}/{filename}")

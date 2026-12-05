@@ -12,6 +12,7 @@ from app.routes.common import get_current_user_id
 from app.modules.auth.services.auth_service import AuthService
 from app.modules.auth.tokens import REFRESH, session_user_id
 from app.routes import rate_limit
+from app.errors import GoogleAuthError, UserError
 
 logger = logging.getLogger(__name__)
 
@@ -84,9 +85,7 @@ async def google_login(
     except ValueError:
         # The reason (Google's own error text included) goes to the logs
         logger.warning("Google sign-in refused", exc_info=True)
-        raise HTTPException(
-            status_code=401, detail="No pudimos iniciar sesión con Google."
-        )
+        raise GoogleAuthError("No pudimos iniciar sesión con Google.", status=401)
     except Exception:
         logger.exception("Google sign-in failed")
         raise HTTPException(status_code=500, detail="Internal server error")
@@ -125,8 +124,9 @@ async def refresh(
         result = auth_service.generate_jwt(user)
         set_auth_cookies(response, result)
         return {"success": True}
-    except ValueError as e:
-        raise HTTPException(status_code=401, detail=str(e))
+    except UserError as e:
+        # Any failure here ends the session: the front signs out on 401
+        raise HTTPException(status_code=401, detail=e.message)
     except Exception:
         raise HTTPException(status_code=500, detail="Internal server error")
 
@@ -140,9 +140,7 @@ async def refresh_google_token(
         return await auth_service.refresh_google_access_token(current_user_id)
     except ValueError:
         logger.warning("Google token refresh refused", exc_info=True)
-        raise HTTPException(
-            status_code=400, detail="Vuelve a conectar Google Calendar."
-        )
+        raise GoogleAuthError("Vuelve a conectar Google Calendar.", status=400)
     except Exception:
         raise HTTPException(status_code=500, detail="Internal server error")
 
@@ -182,9 +180,10 @@ async def request_magic_link(
     if not sent:
         # Say so: "sent" for an email that never left had people waiting
         # for nothing.
-        raise HTTPException(
-            status_code=503,
-            detail="No pudimos enviar el correo. Inténtalo de nuevo o entra con Google.",
+        raise UserError(
+            "No pudimos enviar el correo. Inténtalo de nuevo o entra con Google.",
+            code="email_not_sent",
+            status=503,
         )
     return {"success": True, "message": "Magic link sent successfully"}
 
@@ -203,7 +202,7 @@ async def verify_magic_link(
         result = await auth_service.verify_magic_link_token(body.token)
         set_auth_cookies(response, result)
         return {"user": result["user"]}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+    except UserError:
+        raise
     except Exception:
         raise HTTPException(status_code=500, detail="Internal server error")

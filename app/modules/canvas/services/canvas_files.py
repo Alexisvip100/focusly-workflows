@@ -6,6 +6,7 @@ from app.modules.storage.services.storage_service import (
     s3_client,
     s3_public_client,
 )
+from app.errors import UserError, InvalidInputError
 
 # Images pasted into a canvas live in object storage, not in the canvas row:
 # a single photo is megabytes, and the scene is rewritten on every autosave.
@@ -32,7 +33,7 @@ def _prefix(user_id: str, canvas_id: str) -> str:
 
 def canvas_file_key(user_id: str, canvas_id: str, file_id: str) -> str:
     if not is_canvas_file_id(file_id):
-        raise ValueError(f"Invalid canvas file id: {file_id!r}")
+        raise InvalidInputError(f"Invalid canvas file id: {file_id!r}")
     return _prefix(user_id, canvas_id) + file_id
 
 
@@ -42,13 +43,16 @@ def generate_canvas_file_upload_url(
     """A signed PUT for one image of a canvas. Its type and exact size are
     part of the signature, so the browser can't upload anything else."""
     if mime_type not in ALLOWED_CANVAS_FILE_TYPES:
-        raise ValueError(
-            f"Image type '{mime_type}' can't be saved in a canvas "
-            f"(allowed: {', '.join(sorted(ALLOWED_CANVAS_FILE_TYPES))})"
+        raise UserError(
+            code="file_type_not_allowed",
+            message=f"Image type '{mime_type}' can't be saved in a canvas "
+            f"(allowed: {', '.join(sorted(ALLOWED_CANVAS_FILE_TYPES))})",
         )
     if size <= 0 or size > MAX_CANVAS_FILE_BYTES:
-        raise ValueError(
-            f"Canvas images can be up to {MAX_CANVAS_FILE_BYTES // (1024 * 1024)} MB"
+        raise UserError(
+            f"Canvas images can be up to {MAX_CANVAS_FILE_BYTES // (1024 * 1024)} MB",
+            code="file_too_large",
+            limit_mb=MAX_CANVAS_FILE_BYTES // (1024 * 1024),
         )
     return s3_public_client.generate_presigned_url(
         "put_object",
@@ -62,9 +66,7 @@ def generate_canvas_file_upload_url(
     )
 
 
-def generate_canvas_file_read_url(
-    user_id: str, canvas_id: str, file_id: str
-) -> str:
+def generate_canvas_file_read_url(user_id: str, canvas_id: str, file_id: str) -> str:
     return s3_public_client.generate_presigned_url(
         "get_object",
         Params={
@@ -92,13 +94,15 @@ def generate_canvas_preview_upload_url(
 ) -> str:
     """A signed PUT for a canvas's preview, for that type and exact size."""
     if mime_type not in ALLOWED_CANVAS_PREVIEW_TYPES:
-        raise ValueError(
-            f"A canvas preview can't be '{mime_type}' "
-            f"(allowed: {', '.join(sorted(ALLOWED_CANVAS_PREVIEW_TYPES))})"
+        raise UserError(
+            code="file_type_not_allowed",
+            message=f"A canvas preview can't be '{mime_type}' "
+            f"(allowed: {', '.join(sorted(ALLOWED_CANVAS_PREVIEW_TYPES))})",
         )
     if size <= 0 or size > MAX_CANVAS_PREVIEW_BYTES:
-        raise ValueError(
-            f"A canvas preview can be up to {MAX_CANVAS_PREVIEW_BYTES // 1024} KB"
+        raise UserError(
+            f"A canvas preview can be up to {MAX_CANVAS_PREVIEW_BYTES // 1024} KB",
+            code="file_too_large",
         )
     return s3_public_client.generate_presigned_url(
         "put_object",
@@ -136,9 +140,7 @@ def delete_canvas_preview(user_id: str, canvas_id: str) -> None:
 
 def _delete_prefix(prefix: str) -> None:
     paginator = s3_client.get_paginator("list_objects_v2")
-    for page in paginator.paginate(
-        Bucket=settings.MINIO_BUCKET_CANVAS, Prefix=prefix
-    ):
+    for page in paginator.paginate(Bucket=settings.MINIO_BUCKET_CANVAS, Prefix=prefix):
         keys = [{"Key": obj["Key"]} for obj in page.get("Contents", [])]
         if keys:
             s3_client.delete_objects(

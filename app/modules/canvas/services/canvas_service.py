@@ -20,6 +20,7 @@ from app.modules.canvas.services.canvas_files import (
     is_canvas_file_id,
 )
 from app.modules.workspace.repository import WorkspacesRepository
+from app.errors import NotFoundError
 
 
 def _scene_bytes(data: Any) -> int:
@@ -72,7 +73,7 @@ class CanvasService:
                 canvas_data.workspaceId, user_id
             )
             if not workspace:
-                raise ValueError(
+                raise NotFoundError(
                     f"Workspace with ID {canvas_data.workspaceId} not found"
                 )
 
@@ -85,7 +86,7 @@ class CanvasService:
     async def find_one(self, id: str, user_id: str) -> Canvas:
         canvas = await self.repository.get_by_id_and_user(id, user_id)
         if not canvas:
-            raise ValueError(f"Canvas with ID {id} not found")
+            raise NotFoundError(f"Canvas with ID {id} not found")
         return canvas
 
     async def find_by_workspace(self, workspace_id: str, user_id: str) -> list[Canvas]:
@@ -98,7 +99,7 @@ class CanvasService:
         async with transaction_scope(self.db):
             canvas = await self.repository.get_by_id_and_user(id, user_id)
             if not canvas:
-                raise ValueError(f"Canvas with ID {id} not found")
+                raise NotFoundError(f"Canvas with ID {id} not found")
 
             if changes.get("name") is not None:
                 canvas.name = changes["name"]
@@ -119,7 +120,7 @@ class CanvasService:
         async with transaction_scope(self.db):
             canvas = await self.repository.get_by_id_and_user(id, user_id)
             if not canvas:
-                raise ValueError(f"Canvas with ID {id} not found")
+                raise NotFoundError(f"Canvas with ID {id} not found")
             await self.repository.delete(canvas)
         # Its images go too (best effort: storage isn't transactional)
         await asyncio.to_thread(delete_canvas_files, user_id, id)
