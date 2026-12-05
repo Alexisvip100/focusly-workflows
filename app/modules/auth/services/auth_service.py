@@ -14,6 +14,7 @@ from app.redis import cache
 from app.modules.user.repository import UsersRepository, _safe_attr
 from app.modules.user.legal import terms_fields
 from app.modules.storage.services.storage_service import resolve_avatar_url
+from app.errors import UserError, NotFoundError, GoogleAuthError
 
 logger = logging.getLogger(__name__)
 
@@ -92,13 +93,13 @@ class AuthService:
             return jwt_data
         except Exception as e:
             logger.exception("Error during Google OAuth token validation: %s", e)
-            raise ValueError(f"Invalid Google OAuth Token: {str(e)}")
+            raise GoogleAuthError("Invalid Google OAuth Token") from e
 
     async def refresh_google_access_token(self, user_id: str) -> dict[str, Any]:
         user = await UsersRepository(self.db).get_by_id(user_id)
 
         if not user or not user.googleRefreshToken:
-            raise ValueError("No valid refresh token found for this user")
+            raise GoogleAuthError("No valid refresh token found for this user")
 
         # An access token lasts about an hour: reuse it instead of asking
         # Google again on every calendar call (a single calendar load used to
@@ -121,7 +122,8 @@ class AuthService:
                 },
             )
             if res.status_code != 200:
-                raise ValueError(f"Failed to refresh Google token: {res.text}")
+                logger.error("Google token refresh failed: %s", res.text)
+                raise GoogleAuthError("Failed to refresh Google token")
             credentials = res.json()
 
         expires_in = int(credentials.get("expires_in", 3600))
@@ -136,7 +138,7 @@ class AuthService:
     async def refresh_session(self, user_id: str) -> User:
         user = await UsersRepository(self.db).get_by_id(user_id)
         if not user:
-            raise ValueError("User not found")
+            raise NotFoundError("User not found")
         return user
 
     def generate_jwt(self, user: User) -> dict[str, Any]:
@@ -157,7 +159,9 @@ class AuthService:
             session_claims(ACCESS, payload, now), settings.JWT_SECRET, algorithm="HS256"
         )
         refresh_token = jwt.encode(
-            session_claims(REFRESH, payload, now), settings.JWT_SECRET, algorithm="HS256"
+            session_claims(REFRESH, payload, now),
+            settings.JWT_SECRET,
+            algorithm="HS256",
         )
 
         created_at = _safe_attr(user, "createdAt")
@@ -254,7 +258,9 @@ class AuthService:
         else:
             if not settings.IS_PRODUCTION:
                 logger.warning(
-                    "RESEND_API_KEY is not set. Magic link for %s: %s", email, magic_link
+                    "RESEND_API_KEY is not set. Magic link for %s: %s",
+                    email,
+                    magic_link,
                 )
                 return True
             else:
@@ -268,18 +274,18 @@ class AuthService:
         try:
             decoded = jwt.decode(token, settings.JWT_SECRET, algorithms=["HS256"])
         except jwt.ExpiredSignatureError:
-            raise ValueError("Magic Link has expired")
+            raise UserError("Magic Link has expired", code="magic_link_expired")
         except jwt.InvalidTokenError:
-            raise ValueError("Invalid Magic Link token")
+            raise UserError("Invalid Magic Link token", code="magic_link_invalid")
 
         if decoded.get("purpose") != "magic-link":
-            raise ValueError("Invalid token purpose")
+            raise UserError("Invalid token purpose", code="magic_link_invalid")
 
         email = decoded.get("email")
         full_name = decoded.get("fullName")
 
         if not email:
-            raise ValueError("Email not found in token")
+            raise UserError("Email not found in token", code="magic_link_invalid")
 
         # Find or create user in Postgres
         user_repo = UsersRepository(self.db)

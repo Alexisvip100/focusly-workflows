@@ -13,6 +13,7 @@ from app.modules.task.routes.time_blocks import (
     get_tasks_repository,
 )
 from app.routes.common import get_current_user_id
+from app.errors import NotFoundError
 
 
 def make_user(**kwargs):
@@ -160,7 +161,9 @@ class TestTimeBlocksAccessControl:
     # 5. GET /time-blocks/{id} de un bloque inexistente -> 404.
     def test_view_nonexistent_time_block_returns_404(self, app_and_client):
         _, client, mock_tb, _, _ = app_and_client
-        mock_tb.find_one.side_effect = ValueError("Time block with ID nonexistent not found")
+        mock_tb.find_one.side_effect = NotFoundError(
+            "Time block with ID nonexistent not found"
+        )
 
         response = client.get("/time-blocks/nonexistent")
 
@@ -185,7 +188,10 @@ class TestTimeBlocksAccessControl:
         response = client.post("/time-blocks", json=payload)
 
         assert response.status_code == 403
-        assert "You do not have permission to link a task belonging to another user" in response.json()["detail"]
+        assert (
+            "You do not have permission to link a task belonging to another user"
+            in response.json()["detail"]
+        )
         mock_tb.create.assert_not_called()
 
     # 6b. Usuario normal intenta crear un time block con taskId inexistente -> 404.

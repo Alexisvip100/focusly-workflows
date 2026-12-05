@@ -10,6 +10,7 @@ from app.modules.canvas.repository import CanvasRepository
 from app.modules.canvas.services.canvas_files import delete_canvas_files
 from app.modules.workspace.schemas.workspaces import WorkspaceCreateSchema
 from app.modules.workspace.repository import WorkspacesRepository
+from app.errors import NotFoundError
 
 
 class WorkspacesService:
@@ -60,7 +61,7 @@ class WorkspacesService:
     async def find_one(self, id: str, user_id: str) -> Workspace:
         workspace = await self.repository.get_by_id_and_user(id, user_id)
         if not workspace:
-            raise ValueError(f"Workspace with ID {id} not found")
+            raise NotFoundError(f"Workspace with ID {id} not found")
         return workspace
 
     async def update(
@@ -69,14 +70,16 @@ class WorkspacesService:
         async with transaction_scope(self.db):
             workspace = await self.repository.get_by_id_and_user(id, user_id)
             if not workspace:
-                raise ValueError(f"Workspace with ID {id} not found")
+                raise NotFoundError(f"Workspace with ID {id} not found")
 
             now = datetime.now(timezone.utc).replace(tzinfo=None)
 
             # Handle exclusive taskId: if this workspace is taking a taskId, other workspaces must release it
             task_id = update_input.get("taskId")
             if task_id:
-                await self.repository.release_taskId_for_other_workspaces(task_id, id, now)
+                await self.repository.release_taskId_for_other_workspaces(
+                    task_id, id, now
+                )
 
             if "title" in update_input:
                 workspace.title = update_input["title"]
@@ -142,7 +145,7 @@ class WorkspacesService:
         async with transaction_scope(self.db):
             workspace = await self.repository.get_by_id_and_user(id, user_id)
             if not workspace:
-                raise ValueError(f"Workspace with ID {id} not found")
+                raise NotFoundError(f"Workspace with ID {id} not found")
 
             canvas_ids = await self.canvases.ids_by_workspace_ids([id])
             await self.canvases.delete_by_workspace_ids([id])

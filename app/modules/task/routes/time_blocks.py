@@ -9,6 +9,7 @@ from app.routes.common import get_current_user_id
 from app.modules.user.services.users_service import UsersService
 from app.modules.task.repository import TasksRepository
 from app.modules.task.services.time_blocks_service import TimeBlocksService
+from app.errors import UserError
 
 logger = logging.getLogger(__name__)
 
@@ -66,7 +67,9 @@ async def create_time_block(
         return block_id
     except Exception:
         logger.exception("Could not create a time block")
-        raise HTTPException(status_code=400, detail="No pudimos crear el bloque de tiempo.")
+        raise HTTPException(
+            status_code=400, detail="No pudimos crear el bloque de tiempo."
+        )
 
 
 @router.get("", response_model=list[dict[str, Any]])
@@ -107,8 +110,8 @@ async def find_time_block(
 ):
     try:
         block = await tb_service.find_one(id)
-    except ValueError as e:
-        raise HTTPException(status_code=404, detail=str(e))
+    except UserError:
+        raise
     except Exception:
         raise HTTPException(status_code=500, detail="Internal server error")
 

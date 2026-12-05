@@ -5,6 +5,7 @@ import strawberry
 from app.graphql import types
 from app.graphql.common import get_user_id
 from app.modules.task.services.tasks.tasks_service import TasksService
+from app.errors import NotFoundError
 
 
 @strawberry.type
@@ -50,7 +51,11 @@ class TaskQuery:
             prj = filters.project_id or filters.projectId
             if prj is not None:
                 filters_dict["project_id"] = prj
-            has_prj = filters.has_project if filters.has_project is not None else filters.hasProject
+            has_prj = (
+                filters.has_project
+                if filters.has_project is not None
+                else filters.hasProject
+            )
             if has_prj is not None:
                 filters_dict["has_project"] = has_prj
 
@@ -80,7 +85,7 @@ class TaskQuery:
         sort: types.TaskSortInput | None = None,
         offset: int = 0,
         limit: int = 24,
-        search: str = ""
+        search: str = "",
     ) -> types.PaginatedTasks:
         # See get_tasks_by_user: always scope to the authenticated user.
         user_id = get_user_id(info)
@@ -109,7 +114,11 @@ class TaskQuery:
             prj = filters.project_id or filters.projectId
             if prj is not None:
                 filters_dict["project_id"] = prj
-            has_prj = filters.has_project if filters.has_project is not None else filters.hasProject
+            has_prj = (
+                filters.has_project
+                if filters.has_project is not None
+                else filters.hasProject
+            )
             if has_prj is not None:
                 filters_dict["has_project"] = has_prj
 
@@ -130,7 +139,7 @@ class TaskQuery:
             sort=sort_dict,
             offset=offset or 0,
             limit=limit,
-            search=search
+            search=search,
         )
 
         return types.PaginatedTasks(
@@ -147,5 +156,5 @@ class TaskQuery:
         # Same "not found" for a missing task and one owned by someone else,
         # so the response doesn't reveal whether the ID exists.
         if res.get("userId") != user_id:
-            raise ValueError(f"Task with ID {id} not found")
+            raise NotFoundError(f"Task with ID {id} not found")
         return types.map_dict_to_strawberry_task(res)

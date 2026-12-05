@@ -28,6 +28,7 @@ from app.modules.billing.services.usage_service import (
 )
 from app.redis import cache
 from app.modules.user.domain.entities.user import User
+from app.errors import UserError
 
 logger = logging.getLogger(__name__)
 
@@ -124,8 +125,10 @@ def subscription_client_secret(subscription: Any) -> tuple[str | None, str | Non
 
 def require_billing(*, price: bool = False) -> None:
     if not settings.STRIPE_SECRET_KEY or (price and not settings.STRIPE_PRICE_ID_PRO):
-        raise HTTPException(
-            status_code=503, detail="Los pagos no están configurados todavía."
+        raise UserError(
+            "Los pagos no están configurados todavía.",
+            code="payments_not_configured",
+            status=503,
         )
 
 
@@ -166,7 +169,7 @@ class StripeService:
             )
         except stripe.StripeError:
             logger.exception("Stripe customer creation failed for %s", user.id)
-            raise HTTPException(status_code=502, detail=GENERIC_STRIPE_ERROR)
+            raise UserError(GENERIC_STRIPE_ERROR, code="payment_failed", status=502)
         user.stripeCustomerId = customer.id
         if commit:
             await self.db.commit()
@@ -264,7 +267,7 @@ class StripeService:
         """The active promotion code typed at checkout, with its coupon."""
         code = (code or "").strip()
         if not code or len(code) > 64:
-            raise HTTPException(status_code=400, detail=INVALID_PROMO)
+            raise UserError(INVALID_PROMO, code="promo_invalid", status=400)
         try:
             listing = await run_in_threadpool(
                 stripe.PromotionCode.list,
@@ -275,10 +278,10 @@ class StripeService:
             )
         except stripe.StripeError:
             logger.exception("Could not look up promotion code")
-            raise HTTPException(status_code=502, detail=GENERIC_STRIPE_ERROR)
+            raise UserError(GENERIC_STRIPE_ERROR, code="payment_failed", status=502)
         data = _get(listing, "data") or []
         if not data:
-            raise HTTPException(status_code=400, detail=INVALID_PROMO)
+            raise UserError(INVALID_PROMO, code="promo_invalid", status=400)
         return data[0]
 
     async def _discount_summary(
@@ -341,7 +344,7 @@ class StripeService:
             )
         except stripe.StripeError:
             logger.exception("Could not list invoices for %s", user.id)
-            raise HTTPException(status_code=502, detail=GENERIC_STRIPE_ERROR)
+            raise UserError(GENERIC_STRIPE_ERROR, code="payment_failed", status=502)
 
         refunded_by_intent = {
             _id(_get(c, "payment_intent")): _get(c, "amount_refunded") or 0
@@ -666,7 +669,7 @@ class StripeService:
         promotion: Any = None,
     ) -> dict[str, Any]:
         if is_pro(user):
-            raise HTTPException(status_code=409, detail="Ya tienes Focusly Pro.")
+            raise UserError("Ya tienes Focusly Pro.", code="already_pro", status=409)
         price_id = price_id or settings.STRIPE_PRICE_ID_PRO
         promotion_id = _get(promotion, "id")
 
@@ -683,7 +686,9 @@ class StripeService:
             if grants_access(current):
                 # Paid, but the webhook hasn't arrived yet: don't charge twice.
                 await self.sync_subscription(user, current)
-                raise HTTPException(status_code=409, detail="Ya tienes Focusly Pro.")
+                raise UserError(
+                    "Ya tienes Focusly Pro.", code="already_pro", status=409
+                )
             if self._is_reusable_checkout(
                 current, price_id, promotion_id, bool(trial_days)
             ):
@@ -727,18 +732,20 @@ class StripeService:
             await self.db.commit()  # keeps the customer id
             if promotion_id:
                 # E.g. a code for first-time customers only, or a minimum.
-                raise HTTPException(status_code=400, detail=PROMO_NOT_APPLICABLE)
-            raise HTTPException(status_code=502, detail=GENERIC_STRIPE_ERROR)
+                raise UserError(
+                    PROMO_NOT_APPLICABLE, code="promo_not_applicable", status=400
+                )
+            raise UserError(GENERIC_STRIPE_ERROR, code="payment_failed", status=502)
         except stripe.StripeError:
             logger.exception("Stripe subscription creation failed for %s", user.id)
             await self.db.commit()  # keeps the customer id
-            raise HTTPException(status_code=502, detail=GENERIC_STRIPE_ERROR)
+            raise UserError(GENERIC_STRIPE_ERROR, code="payment_failed", status=502)
 
         client_secret, _ = subscription_client_secret(subscription)
         if not client_secret:
             logger.error("Subscription %s has no client secret", subscription.id)
             await self.db.commit()
-            raise HTTPException(status_code=502, detail=GENERIC_STRIPE_ERROR)
+            raise UserError(GENERIC_STRIPE_ERROR, code="payment_failed", status=502)
 
         user.stripeSubscriptionId = subscription.id
         await self.db.commit()
@@ -773,8 +780,10 @@ class StripeService:
         """Stripe's own page to change the card, see invoices or cancel."""
         require_billing()
         if not user.stripeCustomerId:
-            raise HTTPException(
-                status_code=400, detail="Todavía no tienes datos de facturación."
+            raise UserError(
+                "Todavía no tienes datos de facturación.",
+                code="no_billing_data",
+                status=400,
             )
         try:
             session = await run_in_threadpool(
@@ -784,7 +793,7 @@ class StripeService:
             )
         except stripe.StripeError:
             logger.exception("Stripe portal session failed for %s", user.id)
-            raise HTTPException(status_code=502, detail=GENERIC_STRIPE_ERROR)
+            raise UserError(GENERIC_STRIPE_ERROR, code="payment_failed", status=502)
         return session.url
 
     async def cancel_subscription(
@@ -793,8 +802,8 @@ class StripeService:
         """At period end by default: the user keeps Pro until the paid month ends."""
         require_billing()
         if not user.stripeSubscriptionId:
-            raise HTTPException(
-                status_code=400, detail="No tienes una suscripción activa."
+            raise UserError(
+                "No tienes una suscripción activa.", code="no_subscription", status=400
             )
         try:
             if cancel_at_period_end:
@@ -809,7 +818,7 @@ class StripeService:
                 )
         except stripe.StripeError:
             logger.exception("Stripe cancellation failed for %s", user.id)
-            raise HTTPException(status_code=502, detail=GENERIC_STRIPE_ERROR)
+            raise UserError(GENERIC_STRIPE_ERROR, code="payment_failed", status=502)
 
         await self.sync_subscription(user, subscription)
         return {

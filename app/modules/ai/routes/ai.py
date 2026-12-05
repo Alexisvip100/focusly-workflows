@@ -7,6 +7,7 @@ import httpx
 import logging
 import re
 import uuid
+from app.errors import UserError, stream_error, without_stream_errors
 
 logger = logging.getLogger(__name__)
 
@@ -142,13 +143,7 @@ async def fetch_ai_stream_and_persist(
                         f"focusly-ai answered {r.status_code}: "
                         f"{error_text.decode('utf-8', errors='ignore')[:500]}"
                     )
-                    await queue.put(
-                        (
-                            "chunk",
-                            "Lumina no pudo responder en este momento. 🛠️ "
-                            "Intenta de nuevo en unos segundos.",
-                        )
-                    )
+                    await queue.put(("chunk", stream_error("unavailable")))
                     return
 
                 async for chunk in r.aiter_text():
@@ -156,9 +151,12 @@ async def fetch_ai_stream_and_persist(
                     if text:
                         full_assistant_response += text
                         await queue.put(("chunk", text))
-    except Exception as e:
-        logger.error(f"Error streaming from focusly-ai: {e}")
-        await queue.put(("error", f"\nStreaming error from focusly-ai: {str(e)}"))
+    except Exception:
+        # The reason goes to the logs; the user gets a marker the front
+        # turns into its own message: an unfinished reply, or no reply at all
+        logger.exception("Error streaming from focusly-ai")
+        code = "incomplete" if full_assistant_response else "unavailable"
+        await queue.put(("error", stream_error(code)))
     finally:
         # Signal that the stream is complete
         await queue.put(("done", None))
@@ -182,7 +180,10 @@ async def fetch_ai_stream_and_persist(
             except Exception as e:
                 logger.error(f"Could not record the AI cost: {e}")
 
-        # Persist assistant reply to DB even if client disconnected mid-stream
+        # Persist assistant reply to DB even if client disconnected mid-stream.
+        # Error markers stay out of the history: a reply that was only an
+        # error isn't saved at all.
+        full_assistant_response = without_stream_errors(full_assistant_response)
         if conversation_id and full_assistant_response:
             try:
                 async for new_db in db_factory():
@@ -290,17 +291,19 @@ async def analyze_patterns_endpoint(
                 url, json=payload, headers=focusly_ai_headers(), timeout=30.0
             )
             if r.status_code != 200:
-                raise HTTPException(
-                    status_code=502,
-                    detail=f"focusly-ai service returned code {r.status_code}",
+                raise UserError(
+                    f"focusly-ai service returned code {r.status_code}",
+                    code="ai_unavailable",
+                    status=502,
                 )
             result = r.json()
         except Exception:
             await give_back_ai_use(db, current_user_id, ai_use)
             logger.exception("Patterns analysis via focusly-ai failed")
-            raise HTTPException(
-                status_code=500,
-                detail="Lumina no está disponible en este momento. Inténtalo de nuevo.",
+            raise UserError(
+                "Lumina no está disponible en este momento. Inténtalo de nuevo.",
+                code="ai_unavailable",
+                status=500,
             )
     response.headers.update(ai_use.headers())
     return result
@@ -314,7 +317,9 @@ async def chat_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     if not body.messages:
-        raise HTTPException(status_code=400, detail="Messages array cannot be empty")
+        raise UserError(
+            "Messages array cannot be empty", code="empty_message", status=400
+        )
 
     # Plan limits, enforced here (the browser's own counter is only a hint):
     # the editor assistant is Pro only, and every message counts against the

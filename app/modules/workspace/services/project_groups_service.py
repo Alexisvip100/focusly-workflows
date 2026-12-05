@@ -11,6 +11,7 @@ from app.modules.workspace.schemas.project_groups import ProjectGroupCreateSchem
 from app.modules.workspace.repository import ProjectGroupsRepository
 from app.modules.canvas.repository import CanvasRepository
 from app.modules.canvas.services.canvas_files import delete_canvas_files
+from app.errors import NotFoundError
 
 
 class ProjectGroupsService:
@@ -44,7 +45,7 @@ class ProjectGroupsService:
     async def find_one(self, id: str, user_id: str) -> ProjectGroup:
         group = await self.repository.get_by_id_and_user(id, user_id)
         if not group:
-            raise ValueError(f"ProjectGroup with ID {id} not found")
+            raise NotFoundError(f"ProjectGroup with ID {id} not found")
         return group
 
     async def update(
@@ -53,7 +54,7 @@ class ProjectGroupsService:
         async with transaction_scope(self.db):
             group = await self.repository.get_by_id_and_user(id, user_id)
             if not group:
-                raise ValueError(f"ProjectGroup with ID {id} not found")
+                raise NotFoundError(f"ProjectGroup with ID {id} not found")
 
             if "name" in update_input:
                 group.name = update_input["name"]
@@ -69,7 +70,7 @@ class ProjectGroupsService:
         async with transaction_scope(self.db):
             group = await self.repository.get_by_id_and_user(id, user_id)
             if not group:
-                raise ValueError(f"ProjectGroup with ID {id} not found")
+                raise NotFoundError(f"ProjectGroup with ID {id} not found")
 
             canvas_ids = await self.canvases.ids_in_group(id)
             # Delete workspaces belonging to this group atomically

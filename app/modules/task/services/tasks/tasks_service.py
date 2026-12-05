@@ -13,6 +13,7 @@ from app.modules.workspace.repository import WorkspacesRepository
 from .tasks_filter_services import TasksFilterService
 from .tasks_mapper import task_to_dict, parse_naive_dt, map_task_to_google_event
 from .tasks_sync_service import TasksSyncService
+from app.errors import NotFoundError
 
 
 class TasksService:
@@ -40,9 +41,7 @@ class TasksService:
         sort: dict[str, Any] | None = None,
         search: str = "",
     ) -> list[dict[str, Any]]:
-        return self.tasksFilter.apply_filters_and_sorting(
-            tasks, filters, sort, search
-        )
+        return self.tasksFilter.apply_filters_and_sorting(tasks, filters, sort, search)
 
     def _map_to_dict(self, t: Task) -> dict[str, Any]:
         return task_to_dict(t)
@@ -90,7 +89,9 @@ class TasksService:
             **task_input.model_dump(exclude={"deadline"}),
         )
 
-        should_schedule = user_id and not skip_scheduling and new_task.status != "Backlog"
+        should_schedule = (
+            user_id and not skip_scheduling and new_task.status != "Backlog"
+        )
         # Read now: after a rollback the instance is detached and reading it
         # raises instead of reporting the real error.
         mirrored_event_id = new_task.google_event_id
@@ -128,7 +129,7 @@ class TasksService:
     async def find_one(self, id: str) -> dict[str, Any]:
         task = await self.repository.get_by_id(id)
         if not task:
-            raise ValueError(f"Task with ID {id} not found")
+            raise NotFoundError(f"Task with ID {id} not found")
         return task_to_dict(task)
 
     async def find_all(self) -> list[dict[str, Any]]:
@@ -145,7 +146,9 @@ class TasksService:
         search: str = "",
     ) -> dict[str, Any]:
         # All filters (status, workspaceId, projectId, has_project, category, priorityLevel, search, searchTerm, startDate, endDate, tags) are supported via query_tasks_by_user
-        if getattr(self, "db", None) is not None and hasattr(self.repository, "query_tasks_by_user"):
+        if getattr(self, "db", None) is not None and hasattr(
+            self.repository, "query_tasks_by_user"
+        ):
             items, total = await self.repository.query_tasks_by_user(
                 user_id=user_id,
                 filters=filters,
@@ -163,9 +166,7 @@ class TasksService:
         tasks = [task_to_dict(t) for t in result]
 
         # Aplicar filtros y orden
-        tasks = self.tasksFilter.apply_filters_and_sorting(
-            tasks, filters, sort, search
-        )
+        tasks = self.tasksFilter.apply_filters_and_sorting(tasks, filters, sort, search)
 
         total = len(tasks)
         items = tasks[offset : offset + limit] if limit is not None else tasks[offset:]
@@ -229,7 +230,7 @@ class TasksService:
     ) -> dict[str, Any]:
         task = await self.repository.get_by_id(id)
         if not task:
-            raise ValueError(f"Task with ID {id} not found")
+            raise NotFoundError(f"Task with ID {id} not found")
 
         has_changes = False
 
@@ -263,7 +264,9 @@ class TasksService:
 
                         if key == "status":
                             if value == "Done" and not task.completedAt:
-                                task.completedAt = datetime.now(timezone.utc).replace(tzinfo=None)
+                                task.completedAt = datetime.now(timezone.utc).replace(
+                                    tzinfo=None
+                                )
                             elif value != "Done" and task.completedAt:
                                 task.completedAt = None
 
@@ -295,7 +298,7 @@ class TasksService:
     ) -> None:
         task = await self.repository.get_by_id(id)
         if not task:
-            raise ValueError(f"Task with ID {id} not found")
+            raise NotFoundError(f"Task with ID {id} not found")
 
         # Sync deletion to Google Calendar (outside DB transaction)
         if not skip_google_sync:

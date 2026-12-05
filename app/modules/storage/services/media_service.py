@@ -4,6 +4,7 @@ import time
 
 from app.config import settings
 from app.modules.storage.services.storage_service import s3_public_client
+from app.errors import InvalidInputError
 
 # The public site's loop videos and their posters, kept in the media bucket
 # under this prefix. The bucket stays private: browsers get a signed link.
@@ -32,7 +33,7 @@ def get_media_url(filename: str, now: float | None = None) -> tuple[str, int]:
     window can still (re)load the file.
     """
     if not is_media_filename(filename):
-        raise ValueError(f"Invalid media file name: {filename!r}")
+        raise InvalidInputError(f"Invalid media file name: {filename!r}")
 
     # A link lives up to two windows and SigV4 caps links at 7 days.
     window = min(max(60, settings.MEDIA_URL_WINDOW_SECONDS), 3 * 24 * 3600)

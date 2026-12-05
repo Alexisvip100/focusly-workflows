@@ -11,6 +11,7 @@ from app.modules.ai.services.focusly_ai import focusly_ai_headers
 from app.modules.billing.services.usage_service import give_back_ai_use, take_ai_use
 from app.modules.user.domain.entities.user import User
 from app.routes.common import get_current_user_id
+from app.errors import UserError
 
 logger = logging.getLogger(__name__)
 
@@ -70,19 +71,21 @@ async def _delegate(
                 timeout=PLANNER_TIMEOUT_SECONDS,
             )
         if r.status_code != 200:
-            raise HTTPException(
-                status_code=502,
-                detail=f"focusly-ai service returned code {r.status_code}",
+            raise UserError(
+                f"focusly-ai service returned code {r.status_code}",
+                code="ai_unavailable",
+                status=502,
             )
         result = r.json()
     except Exception as e:
         await give_back_ai_use(db, user_id, ai_use)
-        if isinstance(e, HTTPException):
+        if isinstance(e, (HTTPException, UserError)):
             raise
         logger.exception("Could not delegate %s to focusly-ai", what)
-        raise HTTPException(
-            status_code=500,
-            detail="Lumina no está disponible en este momento. Inténtalo de nuevo.",
+        raise UserError(
+            "Lumina no está disponible en este momento. Inténtalo de nuevo.",
+            code="ai_unavailable",
+            status=500,
         )
 
     response.headers.update(ai_use.headers())

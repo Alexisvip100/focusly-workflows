@@ -9,6 +9,7 @@ from app.models import TimeBlock
 from app.modules.task.schemas.time_blocks import TimeBlockCreateSchema
 from app.modules.task.repository import TimeBlocksRepository
 from .time_blocks_mapper import time_block_to_dict, parse_time_block_dt
+from app.errors import NotFoundError
 
 
 class TimeBlocksService:
@@ -48,7 +49,7 @@ class TimeBlocksService:
     async def find_one(self, id: str) -> dict[str, Any]:
         tb = await self.repository.get_by_id(id)
         if not tb:
-            raise ValueError(f"Time block with ID {id} not found")
+            raise NotFoundError(f"Time block with ID {id} not found")
         return time_block_to_dict(tb)
 
     async def find_all_by_user(self, user_id: str) -> list[dict[str, Any]]:
@@ -58,7 +59,7 @@ class TimeBlocksService:
     async def update(self, id: str, update_data: dict[str, Any]) -> dict[str, Any]:
         tb = await self.repository.get_by_id(id)
         if not tb:
-            raise ValueError(f"Time block with ID {id} not found")
+            raise NotFoundError(f"Time block with ID {id} not found")
 
         for key, value in update_data.items():
             if key in ["id", "createdAt", "updatedAt"]:

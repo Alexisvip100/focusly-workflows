@@ -2,6 +2,7 @@ import strawberry
 
 from app.graphql import types
 from app.modules.auth.services.auth_service import AuthService
+from app.errors import GoogleAuthError, UserError
 
 
 @strawberry.type
@@ -43,5 +44,7 @@ class AuthMutation:
                 user=user_obj,
                 google_access_token=result.get("google_access_token"),
             )
+        except UserError:
+            raise
         except Exception as e:
-            raise Exception(f"Google login failed: {str(e)}")
+            raise GoogleAuthError("Google login failed") from e

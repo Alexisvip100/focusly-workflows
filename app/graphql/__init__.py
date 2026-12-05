@@ -3,7 +3,9 @@ from graphql.validation import NoSchemaIntrospectionCustomRule
 from strawberry.extensions import AddValidationRules
 
 from app.config import settings
+from app.errors import UserError
 from app.graphql.extensions import TransactionalMutationExtension
+from app.graphql.user_errors import UserErrors
 from app.modules.task.presentation.graphql import TaskQuery, TaskMutation, TagQuery
 from app.modules.workspace.presentation.graphql import (
     WorkspaceQuery,
@@ -57,8 +59,18 @@ _production_rules = (
     else []
 )
 
-schema = strawberry.Schema(
+
+class FocuslySchema(strawberry.Schema):
+    def process_errors(self, errors, execution_context=None):
+        # A UserError is expected (a missing task, an expired link): no stack
+        # trace in the logs for it, only for the unexpected ones
+        unexpected = [e for e in errors if not isinstance(e.original_error, UserError)]
+        if unexpected:
+            super().process_errors(unexpected, execution_context)
+
+
+schema = FocuslySchema(
     query=Query,
     mutation=Mutation,
-    extensions=[TransactionalMutationExtension, *_production_rules],
+    extensions=[TransactionalMutationExtension, UserErrors, *_production_rules],
 )
