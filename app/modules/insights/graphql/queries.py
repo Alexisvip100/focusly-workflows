@@ -1,9 +1,16 @@
+import re
+
 import strawberry
 
 from app.graphql import types
 from app.graphql.common import get_user_id
 from app.modules.task.services.tasks.tasks_service import TasksService
 from app.modules.insights.services.insights_service import InsightsService
+
+
+def _snake(data: dict) -> dict:
+    """focusMinutes -> focus_minutes, for the Strawberry type."""
+    return {re.sub(r"(?<!^)(?=[A-Z])", "_", k).lower(): v for k, v in data.items()}
 
 
 @strawberry.type
@@ -64,7 +71,10 @@ class InsightsQuery:
                 )
             )
 
+        summary = res.get("summary")
         return types.InsightsResponse(
+            summary=types.InsightsSummary(**_snake(summary)) if summary else None,
+            focus_hours=[types.FocusHourCell(**c) for c in res.get("focusHours", [])],
             total_focus_hours=types.StatCardValue(
                 value=res["totalFocusHours"]["value"],
                 change=res["totalFocusHours"]["change"],

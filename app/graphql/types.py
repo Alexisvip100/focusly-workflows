@@ -17,6 +17,7 @@ from app.modules.workspace.services.workspaces_service import WorkspacesService
 # Helpers de Mapeo (DB / Dict -> Strawberry Types)
 # ==============================================================================
 
+
 def parse_iso_datetime(dt_val: str | datetime | None) -> datetime | None:
     if not dt_val:
         return None
@@ -33,7 +34,7 @@ def map_model_to_strawberry_workspace(w: Any) -> "Workspace":
 
     raw_created = get_val("createdAt") or get_val("created_at")
     raw_updated = get_val("updatedAt") or get_val("updated_at")
-    
+
     return Workspace(
         id=strawberry.ID(str(get_val("id"))),
         userId=str(get_val("userId") or get_val("user_id")),
@@ -43,7 +44,7 @@ def map_model_to_strawberry_workspace(w: Any) -> "Workspace":
         background_color=get_val("background_color"),
         card_show_background=get_val("card_show_background"),
         projectId=get_val("groupId") or get_val("group_id") or get_val("projectId"),
-        content=str(get_val("content", "")),  
+        content=str(get_val("content", "")),
         saveStatus=get_val("saveStatus") or get_val("save_status"),
         createdAt=parse_iso_datetime(raw_created) or datetime.now(timezone.utc),
         updatedAt=parse_iso_datetime(raw_updated) or datetime.now(timezone.utc),
@@ -52,7 +53,9 @@ def map_model_to_strawberry_workspace(w: Any) -> "Workspace":
 
 def map_model_to_strawberry_project_group(pg: Any) -> "ProjectGroup":
     def get_val(key, default=None):
-        return pg.get(key, default) if isinstance(pg, dict) else getattr(pg, key, default)
+        return (
+            pg.get(key, default) if isinstance(pg, dict) else getattr(pg, key, default)
+        )
 
     raw_created = get_val("createdAt") or get_val("created_at")
     raw_updated = get_val("updatedAt") or get_val("updated_at")
@@ -71,6 +74,7 @@ def map_model_to_strawberry_project_group(pg: Any) -> "ProjectGroup":
 # ==============================================================================
 # Tipos Base y Auxiliares
 # ==============================================================================
+
 
 @strawberry.type
 class Tag:
@@ -152,6 +156,7 @@ class AuthResponse:
 # Tipos Principales con Resolvers
 # ==============================================================================
 
+
 @strawberry.type
 class Workspace:
     id: strawberry.ID
@@ -205,7 +210,9 @@ class Workspace:
                 items = res.get("items", []) if isinstance(res, dict) else res
                 all_tasks = [map_dict_to_strawberry_task(t) for t in items]
 
-                if self.taskId and not any(str(t.id) == str(self.taskId) for t in all_tasks):
+                if self.taskId and not any(
+                    str(t.id) == str(self.taskId) for t in all_tasks
+                ):
                     p_res = await tasks_serv.find_one(self.taskId)
                     if p_res:
                         all_tasks.insert(0, map_dict_to_strawberry_task(p_res))
@@ -282,12 +289,8 @@ class Task:
         name="estimated_end_date", default=None
     )
     collaborators: list[Collaborator] | None = strawberry.field(default_factory=list)
-    time_logs: list[TimeLog] = strawberry.field(
-        name="time_logs", default_factory=list
-    )
-    subtasks: list[Subtask] = strawberry.field(
-        name="subtasks", default_factory=list
-    )
+    time_logs: list[TimeLog] = strawberry.field(name="time_logs", default_factory=list)
+    subtasks: list[Subtask] = strawberry.field(name="subtasks", default_factory=list)
     use_ai: bool | None = strawberry.field(name="use_ai", default=False)
     is_owner: bool | None = strawberry.field(name="is_owner", default=True)
     source: str | None = strawberry.field(name="source", default="platform")
@@ -396,6 +399,7 @@ def map_model_to_strawberry_canvas(c: Any, include_data: bool = True) -> Canvas:
 # Paginación
 # ==============================================================================
 
+
 @strawberry.type
 class PaginatedTasks:
     tasks: list[Task]
@@ -419,6 +423,7 @@ class PaginatedProjectGroups:
 # ==============================================================================
 # Insights Types
 # ==============================================================================
+
 
 @strawberry.type
 class StatCardValue:
@@ -460,7 +465,41 @@ class HeatmapCell:
 
 
 @strawberry.type
+class InsightsSummary:
+    """Plain numbers: the client words them in the user's language."""
+
+    focus_minutes: int = strawberry.field(name="focusMinutes")
+    previous_focus_minutes: int | None = strawberry.field(
+        name="previousFocusMinutes", default=None
+    )
+    completed_tasks: int = strawberry.field(name="completedTasks")
+    total_tasks: int = strawberry.field(name="totalTasks")
+    streak_days: int = strawberry.field(name="streakDays")
+    best_streak_days: int = strawberry.field(name="bestStreakDays")
+    golden_window_start: int | None = strawberry.field(
+        name="goldenWindowStart", default=None
+    )
+    golden_window_share: int | None = strawberry.field(
+        name="goldenWindowShare", default=None
+    )
+    period_start: str = strawberry.field(name="periodStart")
+    period_end: str = strawberry.field(name="periodEnd")
+    has_activity: bool = strawberry.field(name="hasActivity", default=False)
+
+
+@strawberry.type
+class FocusHourCell:
+    weekday: int
+    hour: int
+    minutes: int
+
+
+@strawberry.type
 class InsightsResponse:
+    summary: InsightsSummary | None = None
+    focus_hours: list[FocusHourCell] = strawberry.field(
+        name="focusHours", default_factory=list
+    )
     total_focus_hours: StatCardValue = strawberry.field(name="totalFocusHours")
     task_completion: StatCardValue = strawberry.field(name="taskCompletion")
     energy_score: StatCardValue = strawberry.field(name="energyScore")
@@ -484,6 +523,7 @@ class InsightsResponse:
 # ==============================================================================
 # Inputs
 # ==============================================================================
+
 
 @strawberry.input
 class SubtaskInput:
@@ -717,11 +757,14 @@ class UpdateCanvasInput:
 # Helper de Mapeo Task & Notificaciones
 # ==============================================================================
 
+
 def map_dict_to_strawberry_task(t: dict[str, Any]) -> Task:
     tags = []
     if isinstance(t.get("tags"), list):
         for tg in t["tags"]:
-            tags.append(Tag(name=tg.get("name", "") if isinstance(tg, dict) else str(tg)))
+            tags.append(
+                Tag(name=tg.get("name", "") if isinstance(tg, dict) else str(tg))
+            )
 
     links = []
     if isinstance(t.get("links"), list):

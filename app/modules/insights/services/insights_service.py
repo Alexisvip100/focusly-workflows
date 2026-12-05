@@ -1,5 +1,6 @@
 import re
-from datetime import datetime, timedelta, timezone
+from collections import defaultdict
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -66,9 +67,13 @@ class InsightsService:
             try:
                 now = datetime.strptime(base_date.split("T")[0], "%Y-%m-%d")
             except ValueError:
-                now = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=timezone_offset_minutes)
+                now = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+                    minutes=timezone_offset_minutes
+                )
         else:
-            now = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=timezone_offset_minutes)
+            now = datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(
+                minutes=timezone_offset_minutes
+            )
 
         start_date = datetime(now.year, now.month, now.day)
 
@@ -91,8 +96,16 @@ class InsightsService:
             start_date = start_date - timedelta(days=day_of_week)
 
         # 3. Filter Tasks and Sessions
+        # A past period is shown whole; the current one up to today
+        local_today_end = (
+            datetime.now(timezone.utc).replace(tzinfo=None)
+            - timedelta(minutes=timezone_offset_minutes)
+        ).replace(hour=23, minute=59, second=59, microsecond=0)
+        end_date = max(
+            now.replace(hour=23, minute=59, second=59),
+            min(self.period_end(filter_type, start_date), local_today_end),
+        )
         filtered_tasks = []
-        end_date = now.replace(hour=23, minute=59, second=59)
         for t in all_tasks:
             updated_str = (
                 t.get("completedAt") or t.get("updatedAt") or t.get("createdAt")
@@ -179,7 +192,32 @@ class InsightsService:
             all_tasks + deleted_done_tasks, filter_type, timezone_offset_minutes, now
         )
 
+        # 8. Plain numbers the client formats in the user's language
+        # Anything in the periods the client's buttons reach (today, this week,
+        # this month): it keeps those buttons off until there is
+        has_activity = self.has_recent_activity(
+            all_tasks + deleted_done_tasks,
+            all_focus_sessions,
+            timezone_offset_minutes,
+            local_today_end,
+        )
+        summary = self.build_summary(
+            all_focus_sessions,
+            filter_type,
+            start_date,
+            end_date,
+            timezone_offset_minutes,
+            completed_in_period,
+            total_in_period,
+            has_activity,
+        )
+        focus_hours = self.calculate_focus_hours(
+            all_focus_sessions, start_date, end_date, timezone_offset_minutes
+        )
+
         return {
+            "summary": summary,
+            "focusHours": focus_hours,
             "totalFocusHours": total_focus_hours,
             "taskCompletion": task_completion,
             "energyScore": energy_score,
@@ -190,6 +228,203 @@ class InsightsService:
             "heatmap": heatmap_data,
             "heatmapLabels": heatmap_labels,
             "heatmapCells": heatmap_cells,
+        }
+
+    # ------------------------------------------------------------------
+    # Periods and focus sessions in the user's local time
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def period_end(filter_type: str, start: datetime) -> datetime:
+        """The last second of the period that begins at `start`."""
+        if filter_type == "Daily":
+            nxt = start + timedelta(days=1)
+        elif filter_type == "Monthly":
+            nxt = (start.replace(day=28) + timedelta(days=4)).replace(day=1)
+        elif filter_type == "Yearly":
+            nxt = start.replace(year=start.year + 1)
+        else:
+            nxt = start + timedelta(days=7)
+        return nxt - timedelta(seconds=1)
+
+    @staticmethod
+    def previous_range(
+        filter_type: str, start: datetime, end: datetime
+    ) -> tuple[datetime, datetime]:
+        """The period before, as long as this one has run so far: a week that
+        is on Saturday compares with Monday to Saturday of the week before."""
+        if filter_type == "Daily":
+            prev_start = start - timedelta(days=1)
+        elif filter_type == "Monthly":
+            prev_start = (start - timedelta(days=1)).replace(day=1)
+        elif filter_type == "Yearly":
+            prev_start = start.replace(year=start.year - 1)
+        else:
+            prev_start = start - timedelta(days=7)
+        prev_end = min(prev_start + (end - start), start - timedelta(seconds=1))
+        return prev_start, prev_end
+
+    @staticmethod
+    def _local_start(session: FocusSession, offset_minutes: int) -> datetime | None:
+        started = session.startedAt
+        if not started:
+            return None
+        if isinstance(started, str):
+            started = datetime.fromisoformat(started.replace("Z", "+00:00"))
+        if started.tzinfo is not None:
+            started = started.astimezone(timezone.utc).replace(tzinfo=None)
+        return started - timedelta(minutes=offset_minutes)
+
+    def _sessions_between(
+        self,
+        sessions: list[FocusSession],
+        start: datetime,
+        end: datetime,
+        offset_minutes: int,
+    ) -> list[tuple[datetime, float]]:
+        """(local start, minutes) of the sessions that began in the range."""
+        found = []
+        for s in sessions:
+            local = self._local_start(s, offset_minutes)
+            if local is not None and start <= local <= end:
+                found.append((local, float(s.durationMinutes or 0)))
+        return found
+
+    def has_recent_activity(
+        self,
+        tasks: list[dict[str, Any]],
+        sessions: list[FocusSession],
+        offset_minutes: int,
+        today: datetime,
+    ) -> bool:
+        """Focus time or a finished task today, this week or this month (local
+        time): what the client's Daily, Weekly and Monthly buttons can show."""
+        day = datetime(today.year, today.month, today.day)
+        start = min(day - timedelta(days=day.weekday()), day.replace(day=1))
+        end = day.replace(hour=23, minute=59, second=59)
+        if any(
+            minutes > 0
+            for _, minutes in self._sessions_between(
+                sessions, start, end, offset_minutes
+            )
+        ):
+            return True
+        for task in tasks:
+            done = self._get_completion_datetime(task)
+            if done and start <= done - timedelta(minutes=offset_minutes) <= end:
+                return True
+        return False
+
+    def calculate_focus_streak(
+        self, sessions: list[FocusSession], offset_minutes: int, today: date
+    ) -> tuple[int, int]:
+        """Days in a row with a focus session: the current run (today counts
+        once it has a session; until then the run ending yesterday is kept)
+        and the longest one."""
+        days = set()
+        for s in sessions:
+            local = self._local_start(s, offset_minutes)
+            if local is not None and (s.durationMinutes or 0) > 0:
+                days.add(local.date())
+        if not days:
+            return 0, 0
+
+        best = run = 0
+        previous = None
+        for d in sorted(days):
+            run = run + 1 if previous and d - previous == timedelta(days=1) else 1
+            best = max(best, run)
+            previous = d
+
+        current = 0
+        cursor = today if today in days else today - timedelta(days=1)
+        while cursor in days:
+            current += 1
+            cursor -= timedelta(days=1)
+        return current, best
+
+    def calculate_focus_hours(
+        self,
+        sessions: list[FocusSession],
+        start: datetime,
+        end: datetime,
+        offset_minutes: int,
+    ) -> list[dict[str, int]]:
+        """Focus minutes by weekday (0 = Monday) and local hour. A session that
+        crosses an hour is split between both."""
+        buckets: dict[tuple[int, int], float] = defaultdict(float)
+        for local, minutes in self._sessions_between(
+            sessions, start, end, offset_minutes
+        ):
+            cursor, left = local, minutes
+            while left > 0:
+                next_hour = cursor.replace(minute=0, second=0, microsecond=0) + (
+                    timedelta(hours=1)
+                )
+                chunk = min(left, (next_hour - cursor).total_seconds() / 60)
+                buckets[(cursor.weekday(), cursor.hour)] += chunk
+                left -= chunk
+                cursor = next_hour
+        return [
+            {"weekday": day, "hour": hour, "minutes": round(mins)}
+            for (day, hour), mins in sorted(buckets.items())
+            if round(mins) > 0
+        ]
+
+    def build_summary(
+        self,
+        sessions: list[FocusSession],
+        filter_type: str,
+        start: datetime,
+        end: datetime,
+        offset_minutes: int,
+        completed_tasks: int,
+        total_tasks: int,
+        has_activity: bool = False,
+    ) -> dict[str, Any]:
+        """The numbers behind the stat cards. A comparison is only given when
+        the period before has focus time to compare with."""
+        current = self._sessions_between(sessions, start, end, offset_minutes)
+        prev_start, prev_end = self.previous_range(filter_type, start, end)
+        previous = self._sessions_between(
+            sessions, prev_start, prev_end, offset_minutes
+        )
+        focus_minutes = round(sum(m for _, m in current))
+        previous_minutes = round(sum(m for _, m in previous))
+
+        by_hour = [0.0] * 24
+        for local, minutes in current:
+            by_hour[local.hour] += minutes
+        golden_start = None
+        golden_share = None
+        if focus_minutes > 0:
+            golden_start = max(range(23), key=lambda h: by_hour[h] + by_hour[h + 1])
+            golden_share = round(
+                (by_hour[golden_start] + by_hour[golden_start + 1])
+                / focus_minutes
+                * 100
+            )
+
+        today = (
+            datetime.now(timezone.utc).replace(tzinfo=None)
+            - timedelta(minutes=offset_minutes)
+        ).date()
+        streak, best_streak = self.calculate_focus_streak(
+            sessions, offset_minutes, today
+        )
+
+        return {
+            "focusMinutes": focus_minutes,
+            "previousFocusMinutes": previous_minutes if previous_minutes else None,
+            "completedTasks": completed_tasks,
+            "totalTasks": total_tasks,
+            "streakDays": streak,
+            "bestStreakDays": best_streak,
+            "goldenWindowStart": golden_start,
+            "goldenWindowShare": golden_share,
+            "periodStart": start.date().isoformat(),
+            "periodEnd": end.date().isoformat(),
+            "hasActivity": has_activity,
         }
 
     def _map_task_to_dict(self, t: Task) -> dict[str, Any]:
@@ -253,7 +488,10 @@ class InsightsService:
         now = (
             ref_now
             if ref_now is not None
-            else (datetime.now(timezone.utc).replace(tzinfo=None) - timedelta(minutes=timezone_offset_minutes))
+            else (
+                datetime.now(timezone.utc).replace(tzinfo=None)
+                - timedelta(minutes=timezone_offset_minutes)
+            )
         )
         completed_tasks = [
             t for t in tasks if self._get_completion_datetime(t) is not None
@@ -617,7 +855,11 @@ class InsightsService:
         filter_type: str,
         ref_now: datetime | None = None,
     ) -> list[dict[str, Any]]:
-        now = ref_now if ref_now is not None else datetime.now(timezone.utc).replace(tzinfo=None)
+        now = (
+            ref_now
+            if ref_now is not None
+            else datetime.now(timezone.utc).replace(tzinfo=None)
+        )
         if filter_type == "Daily":
             return self.build_daily_trends(tasks, sessions, now)
         elif filter_type == "Monthly":
