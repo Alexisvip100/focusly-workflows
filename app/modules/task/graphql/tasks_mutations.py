@@ -39,14 +39,14 @@ def _link_id_or_none(value: str | None) -> str | None:
     return val if val and val.lower() not in ("null", "none") else None
 
 
-def _deadline_or_none(value: str | None):
+def _deadline_or_none(value: str | None, field: str = "deadline"):
     """null or "" removes the task's date. Anything else must be a real date:
     a typo must not silently wipe the deadline."""
     if value is None or not str(value).strip():
         return None
     parsed = parse_naive_dt(value)
     if parsed is None:
-        raise InvalidInputError(f"Invalid deadline: {value!r}")
+        raise InvalidInputError(f"Invalid {field}: {value!r}")
     return parsed
 
 
@@ -84,6 +84,7 @@ class TaskMutation:
             "duration": create_task_input.duration,
             "priorityLevel": create_task_input.priority_level,
             "deadline": create_task_input.deadline,
+            "start_date": _deadline_or_none(create_task_input.start_date, "start date"),
             "category": create_task_input.category,
             "color": create_task_input.color,
             "workspaceId": create_task_input.workspace_id,
@@ -184,6 +185,10 @@ class TaskMutation:
             update_data["priorityLevel"] = update_task_input.priority_level
         if update_task_input.deadline is not strawberry.UNSET:
             update_data["deadline"] = _deadline_or_none(update_task_input.deadline)
+        if update_task_input.start_date is not strawberry.UNSET:
+            update_data["start_date"] = _deadline_or_none(
+                update_task_input.start_date, "start date"
+            )
         if update_task_input.category is not None:
             update_data["category"] = update_task_input.category
         if update_task_input.color is not None:

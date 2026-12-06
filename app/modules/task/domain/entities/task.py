@@ -36,6 +36,11 @@ class Task(Base):
     estimated_end_date: Mapped[datetime | None] = mapped_column(
         DateTime, nullable=True
     )
+    # The day the task's work begins on the roadmap. Not a calendar time:
+    # estimated_start_date is the calendar block. NULL: no start, the
+    # roadmap shows the task on its deadline. See
+    # migrations/add_task_start_date.py.
+    start_date: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     # NULL means the task has no date ("Sin fecha"). See
     # migrations/make_task_deadline_nullable.py.
     deadline: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)

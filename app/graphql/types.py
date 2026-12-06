@@ -271,6 +271,8 @@ class Task:
     color: str | None = None
     # null when the task has no date.
     deadline: datetime | None = None
+    # The roadmap's start day; null: the task sits on its deadline.
+    start_date: datetime | None = strawberry.field(name="start_date", default=None)
     status: str
     completed_at: datetime | None = strawberry.field(name="completed_at", default=None)
     duration: datetime | None = None
@@ -404,6 +406,14 @@ def map_model_to_strawberry_canvas(c: Any, include_data: bool = True) -> Canvas:
 class PaginatedTasks:
     tasks: list[Task]
     totalCount: int
+
+
+@strawberry.type
+class RoadmapTasks:
+    """The tasks on the roadmap's dates, and how many have no date at all."""
+
+    tasks: list[Task]
+    undated_count: int = strawberry.field(name="undatedCount")
 
 
 @strawberry.type
@@ -567,6 +577,7 @@ class CreateTaskInput:
     priority_level: int = strawberry.field(name="priority_level")
     # Optional: a task created without one has no date.
     deadline: str | None = strawberry.field(name="deadline", default=None)
+    start_date: str | None = strawberry.field(name="start_date", default=None)
     category: str | None = strawberry.field(name="category", default=None)
     color: str | None = strawberry.field(name="color", default=None)
     status: str | None = strawberry.field(name="status", default=None)
@@ -620,6 +631,10 @@ class UpdateTaskInput:
     priority_level: int | None = strawberry.field(name="priority_level", default=None)
     # UNSET (omitted) keeps the date; null or "" removes it.
     deadline: str | None = strawberry.field(name="deadline", default=strawberry.UNSET)
+    # null or "" removes the start; left out keeps it.
+    start_date: str | None = strawberry.field(
+        name="start_date", default=strawberry.UNSET
+    )
     category: str | None = strawberry.field(name="category", default=None)
     color: str | None = strawberry.field(name="color", default=None)
     status: str | None = strawberry.field(name="status", default=None)
@@ -842,6 +857,7 @@ def map_dict_to_strawberry_task(t: dict[str, Any]) -> Task:
         google_event_id=t.get("google_event_id"),
         estimated_start_date=parse_iso_datetime(t.get("estimated_start_date")),
         estimated_end_date=parse_iso_datetime(t.get("estimated_end_date")),
+        start_date=parse_iso_datetime(t.get("start_date")),
         collaborators=collaborators,
         time_logs=time_logs,
         subtasks=subtasks,

@@ -1,5 +1,5 @@
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.future import select
@@ -13,7 +13,10 @@ from app.modules.workspace.repository import WorkspacesRepository
 from .tasks_filter_services import TasksFilterService
 from .tasks_mapper import task_to_dict, parse_naive_dt, map_task_to_google_event
 from .tasks_sync_service import TasksSyncService
-from app.errors import NotFoundError
+from app.errors import InvalidInputError, NotFoundError
+
+# The longest stretch the roadmap asks for at once (a year and a bit).
+ROADMAP_MAX_DAYS = 400
 
 
 class TasksService:
@@ -132,6 +135,62 @@ class TasksService:
             raise NotFoundError(f"Task with ID {id} not found")
         return task_to_dict(task)
 
+    @staticmethod
+    def roadmap_select(
+        tasks: list[dict[str, Any]],
+        start: date,
+        end: date,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        """The tasks whose span (start_date to deadline) touches start..end,
+        earliest first, and how many open ones have no date at all. A task
+        with only one of the two dates sits on that day."""
+        shown: list[tuple[datetime, dict[str, Any]]] = []
+        undated = 0
+        # Dates are stored without their zone: a day of slack each side, the
+        # client places each task on its exact day.
+        window_start = start - timedelta(days=1)
+        window_end = end + timedelta(days=1)
+        for t in tasks:
+            status = (t.get("status") or "").lower()
+            if status == "archived":
+                continue
+            if project_id and (t.get("projectId") or t.get("project_id")) != project_id:
+                continue
+            first = parse_naive_dt(t.get("start_date")) or parse_naive_dt(
+                t.get("deadline")
+            )
+            last = parse_naive_dt(t.get("deadline")) or first
+            if first is None or last is None:
+                if status != "done":
+                    undated += 1
+                continue
+            if last < first:
+                first, last = last, first
+            if last.date() >= window_start and first.date() <= window_end:
+                shown.append((first, t))
+        shown.sort(key=lambda pair: pair[0])
+        return {"tasks": [t for _, t in shown], "undatedCount": undated}
+
+    async def roadmap(
+        self,
+        user_id: str,
+        start: str,
+        end: str,
+        project_id: str | None = None,
+    ) -> dict[str, Any]:
+        try:
+            first_day = date.fromisoformat(start[:10])
+            last_day = date.fromisoformat(end[:10])
+        except (TypeError, ValueError):
+            raise InvalidInputError(f"Invalid roadmap range: {start!r} – {end!r}")
+        if last_day < first_day or (last_day - first_day).days > ROADMAP_MAX_DAYS:
+            raise InvalidInputError(f"Invalid roadmap range: {start!r} – {end!r}")
+        tasks = await self.repository.get_all_active_by_user(user_id)
+        return self.roadmap_select(
+            [task_to_dict(t) for t in tasks], first_day, last_day, project_id
+        )
+
     async def find_all(self) -> list[dict[str, Any]]:
         tasks = await self.repository.get_active_non_google_tasks()
         return [task_to_dict(t) for t in tasks]
@@ -243,12 +302,18 @@ class TasksService:
             if hasattr(task, key):
                 current_value = getattr(task, key)
 
-                if key in ["estimated_start_date", "estimated_end_date", "deadline"]:
+                if key in [
+                    "estimated_start_date",
+                    "estimated_end_date",
+                    "deadline",
+                    "start_date",
+                ]:
                     parsed_val = parse_naive_dt(value)
                     if current_value != parsed_val:
                         setattr(task, key, parsed_val)
                         has_changes = True
-                        if key != "estimated_end_date":
+                        # The roadmap's start is no reminder time
+                        if key not in ("estimated_end_date", "start_date"):
                             # A new start time gets its own reminders.
                             task.notified = False
                             task.lastMinuteNotified = False

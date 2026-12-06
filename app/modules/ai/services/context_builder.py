@@ -140,6 +140,7 @@ def format_task(task: Any, zone: ZoneInfo | None = None) -> str:
         f"  Start: {iso(task.estimated_start_date)}",
         f"  End: {iso(task.estimated_end_date)}",
         f"  Deadline: {iso(task.deadline)}",
+        f"  Roadmap start: {_day(getattr(task, 'start_date', None), zone) or 'None'}",
         f"  {source_info}",
     ]
     if getattr(task, "projectId", None):
@@ -209,6 +210,12 @@ def _short_dt(value: Any) -> str:
     return value.isoformat(timespec="minutes") if value else ""
 
 
+def _day(value: Any, zone: ZoneInfo | None = None) -> str:
+    """The user's calendar day of a stored date, "YYYY-MM-DD"."""
+    local = to_user_time(value, zone)
+    return local.date().isoformat() if local else ""
+
+
 def format_task_index(task: Any, zone: ZoneInfo | None = None) -> str:
     """One line per task: enough to refer to it, schedule around it or update
     it. The notes and subtasks go in format_task, for the relevant ones."""
@@ -224,6 +231,10 @@ def format_task_index(task: Any, zone: ZoneInfo | None = None) -> str:
         parts.append(f"{_short_dt(start) or '?'} → {_short_dt(end) or '?'}")
     if task.deadline:
         parts.append(f"due {_short_dt(to_user_time(task.deadline, zone))}")
+    roadmap_start = _day(getattr(task, "start_date", None), zone)
+    if roadmap_start:
+        due_day = _day(task.deadline, zone) or roadmap_start
+        parts.append(f"roadmap {roadmap_start} → {due_day}")
     if getattr(task, "projectId", None):
         parts.append(f"project {task.projectId}")
     if getattr(task, "workspaceId", None):
@@ -341,6 +352,118 @@ def format_calendar_events(
         else:
             text += format_event_brief(event)
     return text
+
+
+# What the roadmap context shows: the week before, then eight more.
+ROADMAP_PAST_DAYS = 7
+ROADMAP_AHEAD_DAYS = 56
+MAX_ROADMAP_TASKS = 80
+
+
+def format_roadmap(
+    tasks: list[dict[str, Any]],
+    project_names: dict[str, str],
+    undated: int,
+    today: dt.date,
+    first_day: dt.date,
+    last_day: dt.date,
+    zone: ZoneInfo | None = None,
+) -> str:
+    """The roadmap as Lumina reads it: a group per project, each task's span
+    in the user's days, and what's overdue."""
+
+    def day(value: Any) -> str:
+        parsed = value
+        if isinstance(value, str):
+            try:
+                parsed = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+            except ValueError:
+                return ""
+        return _day(parsed, zone)
+
+    text = (
+        f"--- ROADMAP ({first_day.isoformat()} to {last_day.isoformat()}; "
+        f"today {today.isoformat()}) ---\n"
+        "One line per task: ID | title | status | start day → due day | "
+        "subtasks done | OVERDUE when its due day passed and it isn't Done.\n"
+    )
+    if not tasks:
+        text += "(No tasks with dates in these weeks.)\n"
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for t in tasks[:MAX_ROADMAP_TASKS]:
+        name = project_names.get(t.get("projectId") or "", "Sin proyecto")
+        groups.setdefault(name, []).append(t)
+    for name, items in groups.items():
+        text += f"## {name}\n"
+        for t in items:
+            first = day(t.get("start_date")) or day(t.get("deadline"))
+            last = day(t.get("deadline")) or first
+            parts = [
+                f"- ID: {t['id']}",
+                _one_line(t.get("title")) or "(untitled)",
+                str(t.get("status")),
+                first if first == last else f"{first} → {last}",
+            ]
+            subtasks = t.get("subtasks")
+            if isinstance(subtasks, list) and subtasks:
+                done = sum(
+                    1 for s in subtasks if isinstance(s, dict) and s.get("completed")
+                )
+                parts.append(f"{done}/{len(subtasks)} subtasks")
+            if (
+                last
+                and last < today.isoformat()
+                and str(t.get("status")).lower() != "done"
+            ):
+                parts.append("OVERDUE")
+            text += " | ".join(parts) + "\n"
+    if len(tasks) > MAX_ROADMAP_TASKS:
+        text += f"({len(tasks) - MAX_ROADMAP_TASKS} more not listed)\n"
+    if undated:
+        text += f"Open tasks with no date (not on the roadmap): {undated}\n"
+    return text + "\n"
+
+
+async def roadmap_block(
+    db: AsyncSession,
+    user_id: str,
+    time_zone: str | None = None,
+    project_id: str | None = None,
+) -> str:
+    """The user's roadmap for the chat's "Roadmap" context."""
+    from app.modules.task.services.tasks.tasks_mapper import task_to_dict
+    from app.modules.task.services.tasks.tasks_service import TasksService
+
+    zone = user_zone(time_zone)
+    now = dt.datetime.now(dt.timezone.utc)
+    today = (now.astimezone(zone) if zone else now).date()
+    first_day = today - dt.timedelta(days=ROADMAP_PAST_DAYS)
+    last_day = today + dt.timedelta(days=ROADMAP_AHEAD_DAYS)
+
+    rows = await db.execute(
+        select(Task)
+        .filter(Task.userId == user_id)
+        .filter(Task.deletedAt == None)  # noqa: E711
+    )
+    selected = TasksService.roadmap_select(
+        [task_to_dict(t) for t in rows.scalars().all()],
+        first_day,
+        last_day,
+        project_id,
+    )
+    groups = await db.execute(
+        select(ProjectGroup).filter(ProjectGroup.userId == user_id)
+    )
+    names = {g.id: g.name for g in groups.scalars().all()}
+    return format_roadmap(
+        selected["tasks"],
+        names,
+        selected["undatedCount"],
+        today,
+        first_day,
+        last_day,
+        zone,
+    )
 
 
 async def insights_block(db: AsyncSession, user_id: str) -> str:
@@ -484,8 +607,9 @@ async def build_context(
             stable += (
                 "--- USER TASKS (INDEX) ---\n"
                 "One line per task: ID | title | status | priority | "
-                "scheduled start → end | deadline | project | linked document | "
-                "subtasks done. Times are the user's local time. Notes and "
+                "scheduled start → end | deadline | roadmap start → due day | "
+                "project | linked document | subtasks done. Times are the "
+                "user's local time. Notes and "
                 "subtasks of the tasks this message is about are under "
                 "RELEVANT TASK DETAILS.\n"
             )

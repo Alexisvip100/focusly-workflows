@@ -77,6 +77,24 @@ class TaskQuery:
         return [types.map_dict_to_strawberry_task(t) for t in items]
 
     @strawberry.field
+    async def roadmap_tasks(
+        self,
+        info,
+        start: str,
+        end: str,
+        project_id: str | None = None,
+    ) -> types.RoadmapTasks:
+        """Tasks from start to end (YYYY-MM-DD), projects' included; with
+        project_id, only that project's."""
+        user_id = get_user_id(info)
+        tasks_serv = TasksService(info.context["db"])
+        res = await tasks_serv.roadmap(user_id, start, end, project_id)
+        return types.RoadmapTasks(
+            tasks=[types.map_dict_to_strawberry_task(t) for t in res["tasks"]],
+            undated_count=res["undatedCount"],
+        )
+
+    @strawberry.field
     async def get_tasks_by_user_paginated(
         self,
         info,

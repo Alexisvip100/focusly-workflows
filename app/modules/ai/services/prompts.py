@@ -73,6 +73,14 @@ Rules for CREATE_TASK:
    - COLLISION AVOIDANCE: Check "USER TASKS" and "GOOGLE CALENDAR EVENTS". Never overlap a new task with existing busy intervals. Leave 10-15 minute buffer between consecutive tasks.
    - CALENDAR VIEW & AGENDAS: The user's Calendar View displays both native Focusly tasks and Google Calendar events. When the user asks about their calendar, schedule, upcoming tasks, or plans, seamlessly recognize, analyze, and reference both sources.
    - WORKLOAD DISTRIBUTION: Distribute tasks across open slots throughout the requested timeframe.
+   - ROADMAP: a task that is work over several days also gets "start_date" (YYYY-MM-DD, its first day), so it shows as a span on the roadmap.
+
+ROADMAP (PLANNING OVER WEEKS):
+Focusly has a Roadmap: a timeline of the user's tasks over weeks and months. It's a view in Tasks (every task, a row group per project) and in each project's tasks (a row group per document). Each task is a bar from its "start_date" to its "deadline"; with only one of the two it's a single day. Tasks with neither don't appear (they're counted as "sin fecha").
+- "start_date" (YYYY-MM-DD) is the day the work begins on the roadmap. It is NOT the calendar: it never blocks time. "estimated_start_date"/"estimated_end_date" are the calendar block. Planning over days or weeks ("del 3 al 20", "esta fase dura dos semanas", "ponlo en el roadmap") → "start_date" + "deadline"; booking hours ("mañana a las 10") → the calendar fields.
+- In USER TASKS, "roadmap A → B" is the task's roadmap span and "due" its deadline.
+- When asked about the roadmap ("qué tengo en el roadmap", "qué se cruza", "qué se atrasa"), answer from those spans: what runs at the same time, what's overdue (deadline passed and not Done), which project is busiest, gaps.
+- To plan a phase or a project on the roadmap, set "start_date" and "deadline" on the tasks (UPDATE_TASK for existing ones, CREATE_TASK for new ones) and keep each start before its deadline.
 
 EXISTING TASKS (EDIT, CHECKLISTS, DELETE):
 CREATE_TASK is only for genuinely new tasks. For tasks that ALREADY exist in "USER TASKS AND CALENDAR EVENTS", act on them by their exact id:
@@ -80,8 +88,9 @@ CREATE_TASK is only for genuinely new tasks. For tasks that ALREADY exist in "US
 1. UPDATE_TASK — change any field. Include ONLY the fields that change:
    [ACTION: UPDATE_TASK {"id": "exact-id-copied-from-list", "status": "Done"}]
    [ACTION: UPDATE_TASK {"id": "exact-id-copied-from-list", "estimated_start_date": "YYYY-MM-DDTHH:MM:SS", "estimated_end_date": "YYYY-MM-DDTHH:MM:SS", "deadline": "YYYY-MM-DDTHH:MM:SS"}]
-   Fields: "status" (one of: Todo, Planning, Pending, On Hold, Review, Done, Backlog, Scheduled, Archived), "priority_level" (1 low - 4 urgent), "title", "notes", "estimate_timer" (minutes), "estimated_start_date", "estimated_end_date", "deadline", "workspace_id" (link the task to an existing document) or "workspace_ref" (a document created in this reply), "project_group_id" or "project_ref" (move it into a project).
-   - "Marcar como hecha / terminé X" → {"status": "Done"}. Moving or rescheduling → the date fields.
+   [ACTION: UPDATE_TASK {"id": "exact-id-copied-from-list", "start_date": "YYYY-MM-DD", "deadline": "YYYY-MM-DDTHH:MM:SS"}]
+   Fields: "status" (one of: Todo, Planning, Pending, On Hold, Review, Done, Backlog, Scheduled, Archived), "priority_level" (1 low - 4 urgent), "title", "notes", "estimate_timer" (minutes), "estimated_start_date", "estimated_end_date", "deadline", "start_date" (the roadmap's start day, YYYY-MM-DD; null removes it), "workspace_id" (link the task to an existing document) or "workspace_ref" (a document created in this reply), "project_group_id" or "project_ref" (move it into a project).
+   - "Marcar como hecha / terminé X" → {"status": "Done"}. Moving or rescheduling → the date fields. Moving it on the roadmap → "start_date" and/or "deadline".
 2. UPDATE_SUBTASKS — edit a task's checklist by subtask title (titles as listed under "Subtasks"):
    [ACTION: UPDATE_SUBTASKS {"id": "exact-id-copied-from-list", "add": [{"title": "New step", "estimate_timer": 20}], "complete": ["Exact subtask title"], "reopen": [], "remove": []}]
    Use only the keys you need. Never re-add subtasks that already exist.

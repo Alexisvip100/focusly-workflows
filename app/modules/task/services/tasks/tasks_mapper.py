@@ -29,6 +29,7 @@ def task_to_dict(t: Task) -> dict[str, Any]:
     est_start = safe_attr(t, "estimated_start_date")
     est_end = safe_attr(t, "estimated_end_date")
     deadline = safe_attr(t, "deadline")
+    start_date = safe_attr(t, "start_date")
     completed_at = safe_attr(t, "completedAt")
     created_at = safe_attr(t, "createdAt")
     updated_at = safe_attr(t, "updatedAt")
@@ -52,6 +53,9 @@ def task_to_dict(t: Task) -> dict[str, Any]:
             est_end.isoformat() if est_end and hasattr(est_end, "isoformat") else None
         ),
         "deadline": deadline.isoformat() if deadline and hasattr(deadline, "isoformat") else None,
+        "start_date": (
+            start_date.isoformat() if start_date and hasattr(start_date, "isoformat") else None
+        ),
         "status": safe_attr(t, "status"),
         "completedAt": completed_at.isoformat() if completed_at and hasattr(completed_at, "isoformat") else None,
         "createdAt": created_at.isoformat() if created_at and hasattr(created_at, "isoformat") else None,

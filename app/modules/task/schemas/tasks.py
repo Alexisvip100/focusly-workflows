@@ -15,6 +15,7 @@ class TaskCreateSchema(BaseModel):
     estimated_start_date: datetime | None = None
     estimated_end_date: datetime | None = None
     deadline: datetime | None = None
+    start_date: datetime | None = None
     status: str | None = "Todo"
     completedAt: datetime | None = None
     tags: list[Any] = Field(default_factory=list)
@@ -73,6 +74,7 @@ class TaskCreateSchema(BaseModel):
         "estimated_end_date",
         "completedAt",
         "deadline",
+        "start_date",
         mode="before",
     )
     @classmethod

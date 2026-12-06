@@ -31,6 +31,7 @@ from app.modules.ai.services.context_builder import (
     user_zone,
     get_calendar_items,
     one_shot_context,
+    roadmap_block,
 )
 from app.modules.ai.services.focusly_ai import (
     UsageTrailer,
@@ -474,6 +475,21 @@ async def chat_endpoint(
         system_context.add(
             "\n\nCRITICAL CONTEXT MODE: The user has selected the 'Tasks / Calendar' context. "
             "Focus your answer primarily on analyzing, organizing, or answering questions about their tasks list and calendar events."
+        )
+    elif body.contextType == "roadmap":
+        try:
+            roadmap = await roadmap_block(
+                db, current_user_id, body.timeZone, body.contextId or None
+            )
+        except Exception as e:
+            logger.warning(f"Roadmap left out of the AI context: {e}")
+            roadmap = ""
+        system_context.add(
+            "\n\nCRITICAL CONTEXT MODE: The user has selected the 'Roadmap' context: "
+            "their tasks on a timeline of weeks (Tasks › Roadmap). Answer about it: "
+            "what runs at the same time, what's overdue or at risk, which project is "
+            "busiest, gaps. To move a task on it, propose UPDATE_TASK with "
+            "\"start_date\" and/or \"deadline\".\n\n" + roadmap
         )
     elif body.contextType == "workspaces":
         system_context.add(
