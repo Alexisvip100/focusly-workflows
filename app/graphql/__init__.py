@@ -1,10 +1,14 @@
 import strawberry
 from graphql.validation import NoSchemaIntrospectionCustomRule
-from strawberry.extensions import AddValidationRules
+from strawberry.extensions import (
+    AddValidationRules,
+    MaxAliasesLimiter,
+    QueryDepthLimiter,
+)
 
 from app.config import settings
 from app.errors import UserError
-from app.graphql.extensions import TransactionalMutationExtension
+from app.graphql.extensions import MaxTokensLimit, TransactionalMutationExtension
 from app.graphql.user_errors import UserErrors
 from app.modules.task.presentation.graphql import TaskQuery, TaskMutation, TagQuery
 from app.modules.workspace.presentation.graphql import (
@@ -13,7 +17,6 @@ from app.modules.workspace.presentation.graphql import (
     ProjectGroupQuery,
     ProjectGroupMutation,
 )
-from app.modules.auth.presentation.graphql import AuthMutation
 from app.modules.insights.presentation.graphql import InsightsQuery
 from app.modules.notification.presentation.graphql import (
     NotificationQuery,
@@ -41,7 +44,6 @@ class Query(
 class Mutation(
     TaskMutation,
     WorkspaceMutation,
-    AuthMutation,
     ProjectGroupMutation,
     NotificationMutation,
     CanvasMutation,
@@ -69,8 +71,22 @@ class FocuslySchema(strawberry.Schema):
             super().process_errors(unexpected, execution_context)
 
 
+MAX_QUERY_DEPTH = 10
+MAX_QUERY_ALIASES = 15
+MAX_QUERY_TOKENS = 5000
+
 schema = FocuslySchema(
     query=Query,
     mutation=Mutation,
-    extensions=[TransactionalMutationExtension, UserErrors, *_production_rules],
+    extensions=[
+        # Refused before anything runs: no query of the app comes close
+        # (deepest 3 levels, 1 alias, ~140 tokens), while a crafted one could
+        # make a single request do the work of thousands.
+        QueryDepthLimiter(max_depth=MAX_QUERY_DEPTH),
+        MaxAliasesLimiter(max_alias_count=MAX_QUERY_ALIASES),
+        MaxTokensLimit(max_token_count=MAX_QUERY_TOKENS),
+        TransactionalMutationExtension,
+        UserErrors,
+        *_production_rules,
+    ],
 )

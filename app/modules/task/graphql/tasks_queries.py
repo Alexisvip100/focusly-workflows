@@ -3,7 +3,7 @@ from typing import Any
 import strawberry
 
 from app.graphql import types
-from app.graphql.common import get_user_id
+from app.graphql.common import get_user_id, page_size
 from app.modules.task.services.tasks.tasks_service import TasksService
 from app.errors import NotFoundError
 
@@ -71,7 +71,12 @@ class TaskQuery:
             sort_dict = {"sort": sort.sort, "order": sort.order or "asc"}
 
         res = await tasks_serv.find_all_by_user(
-            user_id, filters_dict, sort_dict, limit=limit, offset=offset, search=search
+            user_id,
+            filters_dict,
+            sort_dict,
+            limit=page_size(limit),
+            offset=offset,
+            search=search,
         )
         items = res["items"] if isinstance(res, dict) else res
         return [types.map_dict_to_strawberry_task(t) for t in items]
@@ -138,7 +143,7 @@ class TaskQuery:
             filters=filters_dict,
             sort=sort_dict,
             offset=offset or 0,
-            limit=limit,
+            limit=page_size(limit),
             search=search,
         )
 

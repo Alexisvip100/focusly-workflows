@@ -145,13 +145,6 @@ class User:
     bio: str | None = None
 
 
-@strawberry.type
-class AuthResponse:
-    access_token: str
-    user: User
-    google_access_token: str | None = None
-
-
 # ==============================================================================
 # Tipos Principales con Resolvers
 # ==============================================================================

@@ -1,4 +1,6 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
+
+from graphql import parse
 from strawberry.extensions import SchemaExtension
 from graphql.language.ast import OperationType
 from app.database import transaction_scope
@@ -36,4 +38,25 @@ class TransactionalMutationExtension(SchemaExtension):
                 except RuntimeError:
                     pass
                 return
+        yield
+
+
+class MaxTokensLimit(SchemaExtension):
+    """Refuses a query document longer than `max_token_count` tokens before
+    it is parsed in full.
+
+    Strawberry's own MaxTokensLimiter only reaches its sync executor: the
+    async one (the one FastAPI runs) parses without the limit (0.250). This
+    parses with it first; Strawberry then reuses the document."""
+
+    def __init__(self, max_token_count: int) -> None:
+        self.max_token_count = max_token_count
+
+    def on_parse(self) -> Iterator[None]:
+        context = self.execution_context
+        if context.query and not context.graphql_document:
+            # A GraphQLError here is answered as the request's error
+            context.graphql_document = parse(
+                context.query, max_tokens=self.max_token_count
+            )
         yield

@@ -1,7 +1,7 @@
 import strawberry
 
 from app.graphql import types
-from app.graphql.common import get_user_id
+from app.graphql.common import get_user_id, page_size
 from app.modules.workspace.services.workspaces_service import WorkspacesService
 
 
@@ -41,7 +41,7 @@ class WorkspaceQuery:
         db = info.context["db"]
         ws_serv = WorkspacesService(db)
         res = await ws_serv.find_all(
-            user_id, search, group_id=projectId, limit=limit, offset=offset
+            user_id, search, group_id=projectId, limit=page_size(limit), offset=offset
         )
         workspaces_list = res.get("items", []) if isinstance(res, dict) else res
         total = res.get("total", 0) if isinstance(res, dict) else len(workspaces_list)
