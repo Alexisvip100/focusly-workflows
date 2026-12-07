@@ -9,6 +9,7 @@ from app.config import settings
 from app.database import get_db
 from app.modules.ai.services.focusly_ai import focusly_ai_headers
 from app.modules.billing.services.usage_service import give_back_ai_use, take_ai_use
+from app.routes import rate_limit
 from app.modules.user.domain.entities.user import User
 from app.routes.common import get_current_user_id
 from app.errors import UserError
@@ -60,6 +61,8 @@ async def _delegate(
 ) -> Any:
     """Counts the use against the plan, then asks focusly-ai. A failed call
     gives the use back."""
+    # Before the plan's count: a burst is refused without spending its uses
+    await rate_limit.limit_user("ai", user_id, *rate_limit.AI_BURST_LIMIT)
     ai_use = await take_ai_use(db, user_id, await db.get(User, user_id))
 
     try:

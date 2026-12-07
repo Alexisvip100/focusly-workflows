@@ -1,7 +1,7 @@
 import strawberry
 
 from app.graphql import types
-from app.graphql.common import get_user_id
+from app.graphql.common import get_user_id, page_size
 from app.modules.workspace.services.project_groups_service import ProjectGroupsService
 
 
@@ -12,7 +12,7 @@ class ProjectGroupQuery:
         user_id = get_user_id(info)
         db = info.context["db"]
         pg_serv = ProjectGroupsService(db)
-        res = await pg_serv.find_all(user_id, limit, offset)
+        res = await pg_serv.find_all(user_id, page_size(limit), offset)
         
         return [
             types.ProjectGroup(
@@ -34,7 +34,7 @@ class ProjectGroupQuery:
         user_id = get_user_id(info)
         db = info.context["db"]
         pg_serv = ProjectGroupsService(db)
-        res = await pg_serv.find_all_paginated(user_id, limit, offset, search)
+        res = await pg_serv.find_all_paginated(user_id, page_size(limit), offset, search)
         mapped = [
             types.ProjectGroup(
                 id=strawberry.ID(g.id),

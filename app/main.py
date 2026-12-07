@@ -10,6 +10,7 @@ import socketio
 from app.modules.auth.tokens import ACCESS, session_user_id
 from app.config import settings
 from app.errors import INTERNAL_ERROR, UserError
+from app.routes import rate_limit
 from app.database import async_session_local
 from app.sockets.realtime import sio
 from app.modules.auth.presentation.rest import router as auth_router
@@ -180,7 +181,10 @@ def _with_cors(request: Request, response: JSONResponse) -> JSONResponse:
 @fastapi_app.exception_handler(UserError)
 async def user_error_handler(request: Request, exc: UserError):
     return _with_cors(
-        request, JSONResponse(status_code=exc.status, content=exc.payload())
+        request,
+        JSONResponse(
+            status_code=exc.status, content=exc.payload(), headers=exc.headers
+        ),
     )
 
 
@@ -223,6 +227,12 @@ fastapi_app.include_router(push_router)
 @fastapi_app.middleware("http")
 async def db_session_middleware(request: Request, call_next):
     if request.url.path.startswith("/graphql"):
+        # Before a database connection is taken: a refused request costs
+        # only a Redis call. Preflights aren't requests of their own.
+        if request.method != "OPTIONS" and await rate_limit.over(
+            "graphql", _graphql_caller(request), *rate_limit.GRAPHQL_LIMIT
+        ):
+            return _graphql_rate_limited(request)
         async with async_session_local() as db:
             request.state.db = db
             # A single AsyncSession is shared by every resolver in this
@@ -240,23 +250,55 @@ async def db_session_middleware(request: Request, call_next):
         return await call_next(request)
 
 
-async def get_context(request: Request):
-    db = getattr(request.state, "db", None)
-    db_lock = getattr(request.state, "db_lock", None)
-
-    # Extract user ID from cookies or Authorization header
+def _request_user_id(request: Request) -> str | None:
+    """The signed-in user, from the access token's cookie or header."""
     token = request.cookies.get("access_token")
     if not token:
         auth_header = request.headers.get("Authorization")
         if auth_header and auth_header.startswith("Bearer "):
             token = auth_header.split(" ")[1]
+    if not token:
+        return None
+    try:
+        return session_user_id(token, ACCESS)
+    except jwt.InvalidTokenError:
+        return None  # Not a valid access token: no user
 
-    user_id = None
-    if token:
-        try:
-            user_id = session_user_id(token, ACCESS)
-        except jwt.InvalidTokenError:
-            pass  # Not a valid access token: no user
+
+def _graphql_caller(request: Request) -> str:
+    """Who a GraphQL request counts against: the user when signed in (people
+    behind one office IP don't share a limit), otherwise the IP."""
+    user_id = _request_user_id(request)
+    return f"user:{user_id}" if user_id else f"ip:{rate_limit.client_ip(request)}"
+
+
+def _graphql_rate_limited(request: Request) -> JSONResponse:
+    retry_after = rate_limit.GRAPHQL_LIMIT[1]
+    return _with_cors(
+        request,
+        JSONResponse(
+            status_code=429,
+            content={
+                "data": None,
+                "errors": [
+                    {
+                        "message": "Too many requests",
+                        "extensions": {
+                            "code": "rate_limited",
+                            "retryAfter": retry_after,
+                        },
+                    }
+                ],
+            },
+            headers={"Retry-After": str(retry_after)},
+        ),
+    )
+
+
+async def get_context(request: Request):
+    db = getattr(request.state, "db", None)
+    db_lock = getattr(request.state, "db_lock", None)
+    user_id = _request_user_id(request)
 
     from app.graphql.dataloaders import get_loaders
 

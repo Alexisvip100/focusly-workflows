@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 from app.config import settings
 from app.database import get_db
 from sqlalchemy.ext.asyncio import AsyncSession
+from app.routes import rate_limit
 from app.routes.common import get_current_user_id
 from app.models import Conversation, Message
 
@@ -266,6 +267,7 @@ async def analyze_patterns_endpoint(
     db: AsyncSession = Depends(get_db),
 ):
     # One AI use, like a message (the Insights button asks for it)
+    await rate_limit.limit_user("ai", current_user_id, *rate_limit.AI_BURST_LIMIT)
     ai_use = await take_ai_use(db, current_user_id, await db.get(User, current_user_id))
     analyzer = BehavioralAnalyzer(db)
     signals = await analyzer.collect_signals(current_user_id)
@@ -335,6 +337,8 @@ async def chat_endpoint(
             status_code=402,
             detail={"code": "pro_required", "feature": "editor_ai"},
         )
+    # Before the plan's count: a burst is refused without spending its uses
+    await rate_limit.limit_user("ai", current_user_id, *rate_limit.AI_BURST_LIMIT)
     ai_use: AIUse = await take_ai_use(db, current_user_id, user)
 
     # We only care about the latest user message since we have state in DB

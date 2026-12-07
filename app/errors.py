@@ -72,6 +72,17 @@ class GoogleAuthError(UserError):
     status = 401
 
 
+class RateLimitedError(UserError):
+    """Too many requests in a short time: wait `retryAfter` seconds."""
+
+    code = "rate_limited"
+    status = 429
+
+    def __init__(self, retry_after: int) -> None:
+        super().__init__("Too many requests", retryAfter=retry_after)
+        self.headers = {"Retry-After": str(retry_after)}
+
+
 INTERNAL_ERROR = {"detail": "Internal Server Error", "code": "internal"}
 
 
