@@ -9,6 +9,7 @@ from app.modules.canvas.domain.entities.canvas import Canvas
 from app.modules.ai.domain.entities.conversation import Conversation
 from app.modules.ai.domain.entities.message import Message
 from app.modules.ai.domain.entities.user_memory import UserMemory
+from app.modules.feedback.models.models import Feedback
 from app.modules.task.domain.entities.time_block import TimeBlock
 from app.modules.task.domain.entities.focus_session import FocusSession
 from app.modules.task.domain.entities.tag import Tag
@@ -26,6 +27,8 @@ __all__ = [
     "AutomationLog",
     # Canvas Entities
     "Canvas",
+    # Feedback Entities
+    "Feedback",
     # Focus Session Entities
     "FocusSession",
     # Notification Entities
