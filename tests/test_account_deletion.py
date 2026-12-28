@@ -49,7 +49,7 @@ async def test_delete_account_removes_every_user_table_and_cache():
         sql.split('"')[1] for sql in executed_sql(db) if sql.startswith("DELETE FROM")
     }
     assert deleted_tables == {m.__tablename__ for m in USER_OWNED_MODELS} | {"Message"}
-    users_repo_cls.return_value.delete.assert_awaited_once_with(user)
+    users_repo_cls.return_value.delete.assert_awaited_once_with(user, commit=True)
     delete_avatars.assert_called_once_with("user-1")
 
     deleted_keys = {c.args[0] for c in cache.delete.call_args_list}
@@ -82,4 +82,4 @@ async def test_delete_account_survives_external_cleanup_failures():
 
         await service.delete_account(user)
 
-    users_repo_cls.return_value.delete.assert_awaited_once_with(user)
+    users_repo_cls.return_value.delete.assert_awaited_once_with(user, commit=True)

@@ -4,11 +4,12 @@ import httpx
 from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.database import safe_attr, transaction_scope
+from app.database import safe_attr
 from app.models import (
     AutomationLog,
     Canvas,
     Conversation,
+    Feedback,
     FocusSession,
     Message,
     Notification,
@@ -34,6 +35,7 @@ USER_OWNED_MODELS = (
     AutomationLog,
     Notification,
     PushSubscription,
+    Feedback,
     FocusSession,
     TimeBlock,
     Tag,
@@ -67,14 +69,15 @@ class AccountDeletionService:
             Conversation.id, Conversation.userId == user_id
         )
 
-        async with transaction_scope(self.db):
-            if conversation_ids:
-                await self.db.execute(
-                    delete(Message).where(Message.conversationId.in_(conversation_ids))
-                )
-            for model in USER_OWNED_MODELS:
-                await self.db.execute(delete(model).where(model.userId == user_id))
-            await UsersRepository(self.db).delete(user)
+        # All in one transaction, saved by the last delete's commit, which
+        # comes before the user leaves the cache.
+        if conversation_ids:
+            await self.db.execute(
+                delete(Message).where(Message.conversationId.in_(conversation_ids))
+            )
+        for model in USER_OWNED_MODELS:
+            await self.db.execute(delete(model).where(model.userId == user_id))
+        await UsersRepository(self.db).delete(user, commit=True)
 
         await self._clear_cache(user_id, task_ids, workspace_ids, group_ids, conversation_ids)
 
