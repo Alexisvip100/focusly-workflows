@@ -55,6 +55,13 @@ def test_rejects_invalid_feedback(client, body):
     assert client.post("/feedback", json=body).status_code == 422
 
 
+@pytest.mark.parametrize("source", ["manual", "after_focus_session", "after_task", "lumina"])
+def test_keeps_where_the_feedback_came_from(client, source):
+    response = client.post("/feedback", json={"score": 4, "source": source})
+    assert response.status_code == 201
+    assert response.json()["source"] == source
+
+
 def test_requires_authentication(app):
     assert TestClient(app).post("/feedback", json={"score": 5}).status_code == 401
 

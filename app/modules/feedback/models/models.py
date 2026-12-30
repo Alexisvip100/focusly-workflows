@@ -15,7 +15,7 @@ class Feedback(Base):
     score: Mapped[int] = mapped_column(Integer, nullable=False)
     comment: Mapped[str | None] = mapped_column(Text, nullable=True)
     category: Mapped[str | None] = mapped_column(String, nullable=True)  # bug | idea | praise | other
-    source: Mapped[str] = mapped_column(String, nullable=False, default="manual")  # manual | after_focus_session | lumina
+    source: Mapped[str] = mapped_column(String, nullable=False, default="manual")  # manual | after_focus_session | after_task | lumina
     page: Mapped[str | None] = mapped_column(String, nullable=True)
     appVersion: Mapped[str | None] = mapped_column(String, nullable=True)
     createdAt: Mapped[datetime] = mapped_column(DateTime, default=func.now(), nullable=False)

@@ -8,7 +8,7 @@ class CreateFeedbackSchema(BaseModel):
     score: int = Field(ge=1, le=5)
     comment: str | None = Field(default=None, max_length=2000)
     category: Literal["bug", "idea", "praise", "other"] | None = None
-    source: Literal["manual", "after_focus_session", "lumina"] = "manual"
+    source: Literal["manual", "after_focus_session", "after_task", "lumina"] = "manual"
     page: str | None = Field(default=None, max_length=300)
     appVersion: str | None = Field(default=None, max_length=50)
 
