@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 from typing import Any
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.database import transaction_scope
 from app.models import TimeBlock
 from app.modules.task.schemas.time_blocks import TimeBlockCreateSchema
 from app.modules.task.repository import TimeBlocksRepository
@@ -28,7 +29,8 @@ class TimeBlocksService:
         tb_input = TimeBlockCreateSchema(**block_data)
 
         time_block = TimeBlock(id=block_id, **tb_input.model_dump())
-        await self.repository.create(time_block)
+        async with transaction_scope(self.db):
+            await self.repository.create(time_block)
         return block_id
 
     async def create_many(self, blocks_data: list[dict[str, Any]]) -> None:

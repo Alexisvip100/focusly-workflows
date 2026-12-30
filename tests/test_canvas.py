@@ -573,16 +573,17 @@ async def test_the_canvas_limit_reaches_graphql_with_its_code(session):
 async def test_free_scenes_stop_growing_past_their_size(session):
     service = CanvasService(session)
     created = await service.create({"name": "Big", "workspaceId": "ws-1"}, "user-1")
+    canvas_id = created.id  # the refusal's rollback expires the instance
     too_big = scene_of(FREE_CANVAS_LIMITS.max_scene_bytes + 100)
 
     with pytest.raises(PlanLimitError) as refused:
-        await service.update(created.id, {"data": too_big}, "user-1")
+        await service.update(canvas_id, {"data": too_big}, "user-1")
     assert refused.value.extensions["code"] == "canvas_too_large"
     assert refused.value.extensions["limit"] == FREE_CANVAS_LIMITS.max_scene_bytes
 
     # Pro has room for it
     await make_pro(session)
-    await service.update(created.id, {"data": too_big}, "user-1")
+    await service.update(canvas_id, {"data": too_big}, "user-1")
 
 
 @pytest.mark.anyio

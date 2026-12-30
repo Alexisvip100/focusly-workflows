@@ -1,0 +1,2212 @@
+{
+  "info": {
+    "name": "Focusly Backend",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Generada desde el OpenAPI y el esquema GraphQL del backend. Elige el entorno «Focusly Local», pon tu email y ejecuta auth > 1 y 2."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{accessToken}}",
+        "type": "string"
+      }
+    ]
+  },
+  "event": [
+    {
+      "listen": "prerequest",
+      "script": {
+        "type": "text/javascript",
+        "exec": [
+          "// Renueva la sesión sola: el access token dura 15 min y el refresh token 7 días.",
+          "const refresh = pm.environment.get('refreshToken');",
+          "const expires = Number(pm.environment.get('accessExpiresAt') || 0);",
+          "const isAuth = pm.request.url.getPath().startsWith('/auth/') && !pm.request.url.getPath().startsWith('/auth/google/refresh');",
+          "if (refresh && !isAuth && Date.now() > expires) {",
+          "    pm.sendRequest({",
+          "        url: pm.environment.get('baseUrl') + '/auth/refresh',",
+          "        method: 'POST',",
+          "        header: { Authorization: 'Bearer ' + refresh }",
+          "    }, (err, res) => {",
+          "        if (err || res.code !== 200) {",
+          "            console.warn('No se pudo renovar la sesión: vuelve a iniciar sesión (carpeta auth).');",
+          "            return;",
+          "        }",
+          "        res.headers.filter(h => h.key.toLowerCase() === 'set-cookie').forEach(h => {",
+          "            const m = h.value.match(/^(access_token|refresh_token)=\"?([^;\"]*)/);",
+          "            if (m) pm.environment.set(m[1] === 'access_token' ? 'accessToken' : 'refreshToken', m[2]);",
+          "        });",
+          "        pm.environment.set('accessExpiresAt', String(Date.now() + 14 * 60 * 1000));",
+          "    });",
+          "}"
+        ]
+      }
+    }
+  ],
+  "item": [
+    {
+      "name": "auth",
+      "item": [
+        {
+          "name": "1. Pedir magic link",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/magic-link",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "magic-link"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        },
+        {
+          "name": "2. Verificar magic link (inicia sesión)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/magic-link/verify",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "magic-link",
+                "verify"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"token\": \"{{magicToken}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "// Acepta el enlace completo del correo o solo el token.",
+                  "const raw = pm.environment.get('magicToken') || '';",
+                  "const m = raw.match(/[?&]token=([^&\\s]+)/);",
+                  "if (m) pm.environment.set('magicToken', m[1]);"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const jar = {};",
+                  "pm.response.headers.filter(h => h.key.toLowerCase() === 'set-cookie').forEach(h => {",
+                  "    const m = h.value.match(/^(access_token|refresh_token)=\"?([^;\"]*)/);",
+                  "    if (m) jar[m[1]] = m[2];",
+                  "});",
+                  "if (pm.response.code === 200 && jar.access_token) {",
+                  "    pm.environment.set('accessToken', jar.access_token);",
+                  "    pm.environment.set('refreshToken', jar.refresh_token);",
+                  "    pm.environment.set('accessExpiresAt', String(Date.now() + 14 * 60 * 1000));",
+                  "}",
+                  "const body = pm.response.json();",
+                  "if (body.user) pm.environment.set('userId', body.user.id);",
+                  "pm.test('Sesión guardada', () => pm.expect(jar.access_token).to.be.a('string').and.not.empty);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/google",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/google",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "google"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"code\": \"codigo-oauth-de-google\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const jar = {};",
+                  "pm.response.headers.filter(h => h.key.toLowerCase() === 'set-cookie').forEach(h => {",
+                  "    const m = h.value.match(/^(access_token|refresh_token)=\"?([^;\"]*)/);",
+                  "    if (m) jar[m[1]] = m[2];",
+                  "});",
+                  "if (pm.response.code === 200 && jar.access_token) {",
+                  "    pm.environment.set('accessToken', jar.access_token);",
+                  "    pm.environment.set('refreshToken', jar.refresh_token);",
+                  "    pm.environment.set('accessExpiresAt', String(Date.now() + 14 * 60 * 1000));",
+                  "}",
+                  "const body = pm.response.json();",
+                  "if (body.user) pm.environment.set('userId', body.user.id);",
+                  "pm.test('Sesión guardada', () => pm.expect(jar.access_token).to.be.a('string').and.not.empty);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/refresh",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "refresh"
+              ]
+            },
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{refreshToken}}",
+                  "type": "string"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "const jar = {};",
+                  "pm.response.headers.filter(h => h.key.toLowerCase() === 'set-cookie').forEach(h => {",
+                  "    const m = h.value.match(/^(access_token|refresh_token)=\"?([^;\"]*)/);",
+                  "    if (m) jar[m[1]] = m[2];",
+                  "});",
+                  "if (pm.response.code === 200 && jar.access_token) {",
+                  "    pm.environment.set('accessToken', jar.access_token);",
+                  "    pm.environment.set('refreshToken', jar.refresh_token);",
+                  "    pm.environment.set('accessExpiresAt', String(Date.now() + 14 * 60 * 1000));",
+                  "}",
+                  "const body = pm.response.json();",
+                  "if (body.user) pm.environment.set('userId', body.user.id);",
+                  "pm.test('Sesión guardada', () => pm.expect(jar.access_token).to.be.a('string').and.not.empty);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "POST /auth/google/refresh",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/google/refresh",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "google",
+                "refresh"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /auth/logout",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/auth/logout",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "auth",
+                "logout"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "['accessToken','refreshToken','accessExpiresAt','userId','magicToken'].forEach(k => pm.environment.set(k, ''));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "users",
+      "item": [
+        {
+          "name": "GET /users",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /users",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"prueba@example.com\",\n  \"name\": \"Usuario de prueba\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /users/{id}/public-profile",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/:id/public-profile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                ":id",
+                "public-profile"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{userId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /users/{id}",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{userId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "PATCH /users/{id}",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{userId}}"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Nuevo nombre\",\n  \"bio\": \"Mi bio\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "DELETE /users/{id}",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{userId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /users/{id}/accept-terms",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/users/:id/accept-terms",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "users",
+                ":id",
+                "accept-terms"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "{{userId}}"
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "google-calendar",
+      "item": [
+        {
+          "name": "GET /google-calendar/events",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/google-calendar/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "google-calendar",
+                "events"
+              ],
+              "query": [
+                {
+                  "key": "timeMin",
+                  "value": "",
+                  "disabled": true
+                },
+                {
+                  "key": "timeMax",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /google-calendar/events",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/google-calendar/events",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "google-calendar",
+                "events"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /google-calendar/events/{id}",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/google-calendar/events/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "google-calendar",
+                "events",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "PATCH /google-calendar/events/{id}",
+          "request": {
+            "method": "PATCH",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/google-calendar/events/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "google-calendar",
+                "events",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "DELETE /google-calendar/events/{id}",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/google-calendar/events/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "google-calendar",
+                "events",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /google-calendar/webhook",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "x-goog-channel-id",
+                "value": ""
+              },
+              {
+                "key": "x-goog-resource-id",
+                "value": ""
+              },
+              {
+                "key": "x-goog-channel-token",
+                "value": ""
+              },
+              {
+                "key": "x-goog-resource-state",
+                "value": ""
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/google-calendar/webhook",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "google-calendar",
+                "webhook"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "time-blocks",
+      "item": [
+        {
+          "name": "GET /time-blocks",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/time-blocks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "time-blocks"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /time-blocks",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/time-blocks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "time-blocks"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"Bloque de enfoque\",\n  \"startTime\": \"2027-01-04T09:00:00Z\",\n  \"endTime\": \"2027-01-04T10:00:00Z\",\n  \"blockType\": \"focus\",\n  \"source\": \"manual\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /time-blocks/user/{userId}",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/time-blocks/user/:userId",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "time-blocks",
+                "user",
+                ":userId"
+              ],
+              "variable": [
+                {
+                  "key": "userId",
+                  "value": "{{userId}}"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /time-blocks/{id}",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/time-blocks/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "time-blocks",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "ai",
+      "item": [
+        {
+          "name": "POST /ai/analyze-patterns",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ai/analyze-patterns",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "analyze-patterns"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /ai/chat",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ai/chat",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "chat"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"messages\": [\n    {\n      \"role\": \"user\",\n      \"content\": \"Hola\"\n    }\n  ],\n  \"timeZone\": \"America/Mexico_City\",\n  \"persist\": false\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /ai/conversations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ai/conversations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "conversations"
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /ai/conversations/{conversation_id}/messages",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ai/conversations/:conversation_id/messages",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "conversations",
+                ":conversation_id",
+                "messages"
+              ],
+              "variable": [
+                {
+                  "key": "conversation_id",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /ai/workspaces/{workspace_id}/conversations",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ai/workspaces/:workspace_id/conversations",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "workspaces",
+                ":workspace_id",
+                "conversations"
+              ],
+              "variable": [
+                {
+                  "key": "workspace_id",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "GET /ai/workspaces/{workspace_id}/conversation",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ai/workspaces/:workspace_id/conversation",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "workspaces",
+                ":workspace_id",
+                "conversation"
+              ],
+              "variable": [
+                {
+                  "key": "workspace_id",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "DELETE /ai/conversations/{conversation_id}",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ai/conversations/:conversation_id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "conversations",
+                ":conversation_id"
+              ],
+              "variable": [
+                {
+                  "key": "conversation_id",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "ai-planner",
+      "item": [
+        {
+          "name": "POST /ai/planner/organize",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ai/planner/organize",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "planner",
+                "organize"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tasks\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /ai/planner/calendar",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ai/planner/calendar",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "planner",
+                "calendar"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tasks\": [],\n  \"free_slots\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /ai/planner/weekly",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ai/planner/weekly",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "planner",
+                "weekly"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"tasks\": []\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /ai/planner/improve",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/ai/planner/improve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "ai",
+                "planner",
+                "improve"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"title\": \"texto\",\n  \"mode\": \"texto\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "uploads",
+      "item": [
+        {
+          "name": "POST /uploads/avatar/presign",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/uploads/avatar/presign",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "uploads",
+                "avatar",
+                "presign"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"content_type\": \"image/png\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /uploads/avatar/{user_id}/{filename}",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/uploads/avatar/:user_id/:filename",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "uploads",
+                "avatar",
+                ":user_id",
+                ":filename"
+              ],
+              "variable": [
+                {
+                  "key": "user_id",
+                  "value": "{{userId}}"
+                },
+                {
+                  "key": "filename",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "media",
+      "item": [
+        {
+          "name": "GET /media/videos/{filename}",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/media/videos/:filename",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "media",
+                "videos",
+                ":filename"
+              ],
+              "variable": [
+                {
+                  "key": "filename",
+                  "value": ""
+                }
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "billing",
+      "item": [
+        {
+          "name": "GET /api/billing/status",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/billing/status",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "billing",
+                "status"
+              ],
+              "query": [
+                {
+                  "key": "refresh",
+                  "value": "",
+                  "disabled": true
+                }
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /api/billing/subscribe",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/billing/subscribe",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "billing",
+                "subscribe"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"interval\": \"month\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /api/billing/invoices",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/billing/invoices",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "billing",
+                "invoices"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /api/billing/portal",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/billing/portal",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "billing",
+                "portal"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /api/billing/cancel",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/billing/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "billing",
+                "cancel"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /api/billing/webhook",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "stripe-signature",
+                "value": ""
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/api/billing/webhook",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "api",
+                "billing",
+                "webhook"
+              ]
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "push",
+      "item": [
+        {
+          "name": "GET /push/public-key",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/push/public-key",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "push",
+                "public-key"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /push/subscriptions",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/push/subscriptions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "push",
+                "subscriptions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"endpoint\": \"texto\",\n  \"keys\": {\n    \"p256dh\": \"texto\",\n    \"auth\": \"texto\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "DELETE /push/subscriptions",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/push/subscriptions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "push",
+                "subscriptions"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"endpoint\": \"texto\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "feedback",
+      "item": [
+        {
+          "name": "GET /feedback",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/feedback",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "feedback"
+              ]
+            }
+          }
+        },
+        {
+          "name": "POST /feedback",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/feedback",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "feedback"
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"score\": 5,\n  \"comment\": \"Me gusta mucho la app\",\n  \"category\": \"praise\",\n  \"source\": \"manual\",\n  \"page\": \"/dashboard\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "health",
+      "item": [
+        {
+          "name": "GET /",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": []
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "graphql",
+      "item": [
+        {
+          "name": "queries",
+          "item": [
+            {
+              "name": "getTasksByUser",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "query GetTasksByUser($userId: String!, $limit: Int!, $offset: Int!, $filters: TaskFilterInput, $sort: TaskSortInput, $search: String!) {\n  getTasksByUser(\n    userId: $userId\n    limit: $limit\n    offset: $offset\n    filters: $filters\n    sort: $sort\n    search: $search\n  ) {\n    id\n    user_id\n    title\n    workspace_id\n    project_id\n    notes\n    estimate_timer\n    real_timer\n    priority_level\n    category\n    color\n    deadline\n    status\n    completed_at\n    duration\n    created_at\n    updated_at\n    deleted_at\n    tags {\n      name\n    }\n    filters {\n      status\n      priorityLevel\n      category\n    }\n    links {\n      title\n      url\n    }\n    task_type\n    google_event_id\n    estimated_start_date\n    estimated_end_date\n    collaborators {\n      name\n      email\n      avatar\n      responseStatus\n    }\n    time_logs {\n      date\n      minutes\n    }\n    subtasks {\n      id\n      title\n      completed\n      completed_at\n      estimate_timer\n    }\n    use_ai\n    is_owner\n    source\n  }\n}",
+                    "variables": "{\n  \"userId\": \"{{userId}}\",\n  \"limit\": 24,\n  \"offset\": 0,\n  \"search\": \"\"\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "getTasksByUserPaginated",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "query GetTasksByUserPaginated($userId: String!, $filters: TaskFilterInput, $sort: TaskSortInput, $offset: Int!, $limit: Int!, $search: String!) {\n  getTasksByUserPaginated(\n    userId: $userId\n    filters: $filters\n    sort: $sort\n    offset: $offset\n    limit: $limit\n    search: $search\n  ) {\n    tasks {\n      id\n      user_id\n      title\n      workspace_id\n      project_id\n      notes\n      estimate_timer\n      real_timer\n      priority_level\n      category\n      color\n      deadline\n      status\n      completed_at\n      duration\n      created_at\n      updated_at\n      deleted_at\n      tags {\n        name\n      }\n      filters {\n        status\n        priorityLevel\n        category\n      }\n      links {\n        title\n        url\n      }\n      task_type\n      google_event_id\n      estimated_start_date\n      estimated_end_date\n      collaborators {\n        name\n        email\n        avatar\n        responseStatus\n      }\n      time_logs {\n        date\n        minutes\n      }\n      subtasks {\n        id\n        title\n        completed\n        completed_at\n        estimate_timer\n      }\n      use_ai\n      is_owner\n      source\n    }\n    totalCount\n  }\n}",
+                    "variables": "{\n  \"userId\": \"{{userId}}\",\n  \"offset\": 0,\n  \"limit\": 24,\n  \"search\": \"\"\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "getTask",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "query GetTask($id: String!) {\n  getTask(id: $id) {\n    id\n    user_id\n    title\n    workspace_id\n    project_id\n    notes\n    estimate_timer\n    real_timer\n    priority_level\n    category\n    color\n    deadline\n    status\n    completed_at\n    duration\n    created_at\n    updated_at\n    deleted_at\n    tags {\n      name\n    }\n    filters {\n      status\n      priorityLevel\n      category\n    }\n    links {\n      title\n      url\n    }\n    task_type\n    google_event_id\n    estimated_start_date\n    estimated_end_date\n    collaborators {\n      name\n      email\n      avatar\n      responseStatus\n    }\n    time_logs {\n      date\n      minutes\n    }\n    subtasks {\n      id\n      title\n      completed\n      completed_at\n      estimate_timer\n    }\n    use_ai\n    is_owner\n    source\n  }\n}",
+                    "variables": "{\n  \"id\": \"\"\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "workspace",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "query Workspace($id: ID!) {\n  workspace(id: $id) {\n    id\n    userId\n    taskId\n    title\n    emoji\n    background_color\n    card_show_background\n    projectId\n    content\n    saveStatus\n    createdAt\n    updatedAt\n  }\n}",
+                    "variables": "{\n  \"id\": \"\"\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "workspacesPaginated",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "query WorkspacesPaginated($search: String, $projectId: String, $limit: Int!, $offset: Int!) {\n  workspacesPaginated(\n    search: $search\n    projectId: $projectId\n    limit: $limit\n    offset: $offset\n  ) {\n    workspaces {\n      id\n      userId\n      taskId\n      title\n      emoji\n      background_color\n      card_show_background\n      projectId\n      content\n      saveStatus\n      createdAt\n      updatedAt\n    }\n    totalCount\n    hasMore\n  }\n}",
+                    "variables": "{\n  \"limit\": 20,\n  \"offset\": 0\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "getTagsByUser",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "query GetTagsByUser($userId: String!, $searchTerm: String) {\n  getTagsByUser(userId: $userId, searchTerm: $searchTerm) {\n    name\n  }\n}",
+                    "variables": "{\n  \"userId\": \"{{userId}}\"\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "getInsights",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "query GetInsights($userId: String!, $filter: String, $timezoneOffset: Int, $baseDate: String) {\n  getInsights(\n    userId: $userId\n    filter: $filter\n    timezoneOffset: $timezoneOffset\n    baseDate: $baseDate\n  ) {\n    summary {\n      focusMinutes\n      previousFocusMinutes\n      completedTasks\n      totalTasks\n      streakDays\n      bestStreakDays\n      goldenWindowStart\n      goldenWindowShare\n      periodStart\n      periodEnd\n      hasActivity\n    }\n    focusHours {\n      weekday\n      hour\n      minutes\n    }\n    totalFocusHours {\n      value\n      change\n      trend\n    }\n    taskCompletion {\n      value\n      change\n      trend\n    }\n    energyScore {\n      value\n      change\n      trend\n    }\n    goldenWindow {\n      value\n      change\n      trend\n    }\n    breakHours {\n      value\n      change\n      trend\n    }\n    productivityTrends {\n      label\n      actual\n      planned\n    }\n    timeDistribution {\n      name\n      value\n      color\n    }\n    heatmap\n    heatmapLabels\n    heatmapCells {\n      key\n      label\n      intensity\n      count\n      tasks {\n        id\n        title\n        completedAt\n        category\n        realTimer\n      }\n    }\n  }\n}",
+                    "variables": "{\n  \"userId\": \"{{userId}}\",\n  \"filter\": \"Weekly\",\n  \"timezoneOffset\": 0\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "projectGroups",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "query ProjectGroups($limit: Int!, $offset: Int!) {\n  projectGroups(limit: $limit, offset: $offset) {\n    id\n    name\n    userId\n    color\n    emoji\n    createdAt\n    updatedAt\n    workspaceCount\n  }\n}",
+                    "variables": "{\n  \"limit\": 8,\n  \"offset\": 0\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "projectGroupsPaginated",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "query ProjectGroupsPaginated($limit: Int!, $offset: Int!, $search: String!) {\n  projectGroupsPaginated(limit: $limit, offset: $offset, search: $search) {\n    projectGroups {\n      id\n      name\n      userId\n      color\n      emoji\n      createdAt\n      updatedAt\n      workspaceCount\n    }\n    totalCount\n    hasMore\n  }\n}",
+                    "variables": "{\n  \"limit\": 8,\n  \"offset\": 0,\n  \"search\": \"\"\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "projectGroup",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "query ProjectGroup($id: ID!) {\n  projectGroup(id: $id) {\n    id\n    name\n    userId\n    color\n    emoji\n    createdAt\n    updatedAt\n    workspaceCount\n  }\n}",
+                    "variables": "{\n  \"id\": \"\"\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "getNotifications",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "query GetNotifications {\n  getNotifications {\n    id\n    userId\n    relatedTaskId\n    type\n    scheduledAt\n    status\n    title\n    body\n    createdAt\n    updatedAt\n  }\n}",
+                    "variables": "{}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "canvas",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "query Canvas($id: ID!) {\n  canvas(id: $id) {\n    id\n    name\n    icon\n    userId\n    workspaceId\n    data\n    previewUrl\n    previewAt\n    createdAt\n    updatedAt\n  }\n}",
+                    "variables": "{\n  \"id\": \"\"\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "canvasFiles",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "query CanvasFiles($canvasId: ID!) {\n  canvasFiles(canvasId: $canvasId) {\n    id\n    mimeType\n    url\n  }\n}",
+                    "variables": "{\n  \"canvasId\": \"\"\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "canvasesByWorkspace",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "query CanvasesByWorkspace($workspaceId: ID!) {\n  canvasesByWorkspace(workspaceId: $workspaceId) {\n    id\n    name\n    icon\n    userId\n    workspaceId\n    data\n    previewUrl\n    previewAt\n    createdAt\n    updatedAt\n  }\n}",
+                    "variables": "{\n  \"workspaceId\": \"\"\n}"
+                  }
+                }
+              }
+            }
+          ]
+        },
+        {
+          "name": "mutations",
+          "item": [
+            {
+              "name": "createTask",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation CreateTask($createTaskInput: CreateTaskInput!) {\n  createTask(createTaskInput: $createTaskInput) {\n    id\n    user_id\n    title\n    workspace_id\n    project_id\n    notes\n    estimate_timer\n    real_timer\n    priority_level\n    category\n    color\n    deadline\n    status\n    completed_at\n    duration\n    created_at\n    updated_at\n    deleted_at\n    tags {\n      name\n    }\n    filters {\n      status\n      priorityLevel\n      category\n    }\n    links {\n      title\n      url\n    }\n    task_type\n    google_event_id\n    estimated_start_date\n    estimated_end_date\n    collaborators {\n      name\n      email\n      avatar\n      responseStatus\n    }\n    time_logs {\n      date\n      minutes\n    }\n    subtasks {\n      id\n      title\n      completed\n      completed_at\n      estimate_timer\n    }\n    use_ai\n    is_owner\n    source\n  }\n}",
+                    "variables": "{\n  \"createTaskInput\": {\n    \"user_id\": \"{{userId}}\",\n    \"title\": \"texto\",\n    \"notes\": \"texto\",\n    \"priority_level\": 1,\n    \"tags\": []\n  }\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "updateTask",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation UpdateTask($updateTaskInput: UpdateTaskInput!) {\n  updateTask(updateTaskInput: $updateTaskInput) {\n    id\n    user_id\n    title\n    workspace_id\n    project_id\n    notes\n    estimate_timer\n    real_timer\n    priority_level\n    category\n    color\n    deadline\n    status\n    completed_at\n    duration\n    created_at\n    updated_at\n    deleted_at\n    tags {\n      name\n    }\n    filters {\n      status\n      priorityLevel\n      category\n    }\n    links {\n      title\n      url\n    }\n    task_type\n    google_event_id\n    estimated_start_date\n    estimated_end_date\n    collaborators {\n      name\n      email\n      avatar\n      responseStatus\n    }\n    time_logs {\n      date\n      minutes\n    }\n    subtasks {\n      id\n      title\n      completed\n      completed_at\n      estimate_timer\n    }\n    use_ai\n    is_owner\n    source\n  }\n}",
+                    "variables": "{\n  \"updateTaskInput\": {\n    \"id\": \"\"\n  }\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "deleteTask",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation DeleteTask($id: String!) {\n  deleteTask(id: $id)\n}",
+                    "variables": "{\n  \"id\": \"\"\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "deleteTasks",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation DeleteTasks($ids: [String!]!) {\n  deleteTasks(ids: $ids)\n}",
+                    "variables": "{\n  \"ids\": []\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "deleteWorkspaceTasks",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation DeleteWorkspaceTasks($workspaceId: String!) {\n  deleteWorkspaceTasks(workspaceId: $workspaceId)\n}",
+                    "variables": "{\n  \"workspaceId\": \"\"\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "createWorkspace",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation CreateWorkspace($createWorkspaceInput: CreateWorkspaceInput!) {\n  createWorkspace(createWorkspaceInput: $createWorkspaceInput) {\n    id\n    userId\n    taskId\n    title\n    emoji\n    background_color\n    card_show_background\n    projectId\n    content\n    saveStatus\n    createdAt\n    updatedAt\n  }\n}",
+                    "variables": "{\n  \"createWorkspaceInput\": {\n    \"title\": \"texto\",\n    \"content\": \"texto\"\n  }\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "updateWorkspace",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation UpdateWorkspace($updateWorkspaceInput: UpdateWorkspaceInput!) {\n  updateWorkspace(updateWorkspaceInput: $updateWorkspaceInput) {\n    id\n    userId\n    taskId\n    title\n    emoji\n    background_color\n    card_show_background\n    projectId\n    content\n    saveStatus\n    createdAt\n    updatedAt\n  }\n}",
+                    "variables": "{\n  \"updateWorkspaceInput\": {\n    \"id\": \"\"\n  }\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "removeWorkspace",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation RemoveWorkspace($id: ID!) {\n  removeWorkspace(id: $id)\n}",
+                    "variables": "{\n  \"id\": \"\"\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "createProjectGroup",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation CreateProjectGroup($input: CreateProjectGroupInput!) {\n  createProjectGroup(input: $input) {\n    id\n    name\n    userId\n    color\n    emoji\n    createdAt\n    updatedAt\n    workspaceCount\n  }\n}",
+                    "variables": "{\n  \"input\": {\n    \"name\": \"texto\"\n  }\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "updateProjectGroup",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation UpdateProjectGroup($input: UpdateProjectGroupInput!) {\n  updateProjectGroup(input: $input) {\n    id\n    name\n    userId\n    color\n    emoji\n    createdAt\n    updatedAt\n    workspaceCount\n  }\n}",
+                    "variables": "{\n  \"input\": {\n    \"id\": \"\"\n  }\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "removeProjectGroup",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation RemoveProjectGroup($id: ID!) {\n  removeProjectGroup(id: $id)\n}",
+                    "variables": "{\n  \"id\": \"\"\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "markNotificationAsRead",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation MarkNotificationAsRead($id: String!) {\n  markNotificationAsRead(id: $id) {\n    id\n    userId\n    relatedTaskId\n    type\n    scheduledAt\n    status\n    title\n    body\n    createdAt\n    updatedAt\n  }\n}",
+                    "variables": "{\n  \"id\": \"\"\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "markAllNotificationsAsRead",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation MarkAllNotificationsAsRead {\n  markAllNotificationsAsRead\n}",
+                    "variables": "{}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "deleteNotification",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation DeleteNotification($id: String!) {\n  deleteNotification(id: $id)\n}",
+                    "variables": "{\n  \"id\": \"\"\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "deleteAllNotifications",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation DeleteAllNotifications {\n  deleteAllNotifications\n}",
+                    "variables": "{}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "createCanvas",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation CreateCanvas($input: CreateCanvasInput!) {\n  createCanvas(input: $input) {\n    id\n    name\n    icon\n    userId\n    workspaceId\n    data\n    previewUrl\n    previewAt\n    createdAt\n    updatedAt\n  }\n}",
+                    "variables": "{\n  \"input\": {\n    \"name\": \"texto\"\n  }\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "updateCanvas",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation UpdateCanvas($input: UpdateCanvasInput!) {\n  updateCanvas(input: $input) {\n    id\n    name\n    icon\n    userId\n    workspaceId\n    data\n    previewUrl\n    previewAt\n    createdAt\n    updatedAt\n  }\n}",
+                    "variables": "{\n  \"input\": {\n    \"id\": \"\"\n  }\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "createCanvasFileUpload",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation CreateCanvasFileUpload($input: CreateCanvasFileUploadInput!) {\n  createCanvasFileUpload(input: $input) {\n    uploadUrl\n  }\n}",
+                    "variables": "{\n  \"input\": {\n    \"canvasId\": \"\",\n    \"fileId\": \"\",\n    \"mimeType\": \"texto\",\n    \"size\": 1\n  }\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "createCanvasPreviewUpload",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation CreateCanvasPreviewUpload($input: CreateCanvasPreviewUploadInput!) {\n  createCanvasPreviewUpload(input: $input) {\n    uploadUrl\n  }\n}",
+                    "variables": "{\n  \"input\": {\n    \"canvasId\": \"\",\n    \"mimeType\": \"texto\",\n    \"size\": 1\n  }\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "removeCanvasPreview",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation RemoveCanvasPreview($canvasId: ID!) {\n  removeCanvasPreview(canvasId: $canvasId)\n}",
+                    "variables": "{\n  \"canvasId\": \"\"\n}"
+                  }
+                }
+              }
+            },
+            {
+              "name": "removeCanvas",
+              "request": {
+                "method": "POST",
+                "header": [],
+                "url": {
+                  "raw": "{{baseUrl}}/graphql",
+                  "host": [
+                    "{{baseUrl}}"
+                  ],
+                  "path": [
+                    "graphql"
+                  ]
+                },
+                "body": {
+                  "mode": "graphql",
+                  "graphql": {
+                    "query": "mutation RemoveCanvas($id: ID!) {\n  removeCanvas(id: $id)\n}",
+                    "variables": "{\n  \"id\": \"\"\n}"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

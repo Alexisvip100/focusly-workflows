@@ -8,7 +8,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.modules.auth.tokens import ACCESS, REFRESH, session_claims
 from app.config import settings
-from app.database import transaction_scope
 from app.models import User
 from app.redis import cache
 from app.modules.user.repository import UsersRepository, _safe_attr
@@ -67,26 +66,26 @@ class AuthService:
 
             refresh_token = tokens.get("refresh_token")
 
-            async with transaction_scope(self.db):
-                if not user:
-                    import uuid
+            # commit=True saves before caching: the cache never holds an
+            # account that isn't in the database.
+            if not user:
+                import uuid
 
-                    user = User(
-                        id=str(uuid.uuid4()),
-                        email=email,
-                        name=name,
-                        picture=picture,
-                        authProvider="google",
-                        role="user",
-                        subscriptionStatus="free",
-                        googleRefreshToken=refresh_token,
-                    )
-                    user = await user_repo.create(user)
-                elif refresh_token:
+                user = User(
+                    id=str(uuid.uuid4()),
+                    email=email,
+                    name=name,
+                    picture=picture,
+                    authProvider="google",
+                    role="user",
+                    subscriptionStatus="free",
+                    googleRefreshToken=refresh_token,
+                )
+                user = await user_repo.create(user, commit=True)
+            else:
+                if refresh_token:
                     user.googleRefreshToken = refresh_token
-                    user = await user_repo.save(user)
-                else:
-                    user = await user_repo.save(user)
+                user = await user_repo.save(user, commit=True)
 
             jwt_data = self.generate_jwt(user)
             jwt_data["google_access_token"] = access_token
@@ -302,7 +301,8 @@ class AuthService:
                 role="user",
                 subscriptionStatus="free",
             )
-            async with transaction_scope(self.db):
-                user = await user_repo.create(user)
+            # commit=True saves before caching: the cache never holds an
+            # account that isn't in the database.
+            user = await user_repo.create(user, commit=True)
 
         return self.generate_jwt(user)
